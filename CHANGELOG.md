@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-11-29
+
 ### Changed
 
 - Release packages are built with the server packet duplication hack.
@@ -385,7 +387,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.7.4...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.7.5...HEAD
+[1.7.5]: https://github.com/MashedD/q2pro/compare/v1.7.4...v1.7.5
 [1.7.4]: https://github.com/MashedD/q2pro/compare/v1.7.3...v1.7.4
 [1.7.3]: https://github.com/MashedD/q2pro/compare/v1.7.2...v1.7.3
 [1.7.2]: https://github.com/MashedD/q2pro/compare/v1.7.1...v1.7.2
