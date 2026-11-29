@@ -6,6 +6,13 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Release packages are built with the server packet duplication hack.
+  `sv_packetdup_hack` sets how many duplicate packets a client may request
+  with the `packetdup` command; it stays 0, so nothing changes until a
+  server raises it.
+
 ## [1.7.4] - 2026-11-25
 
 ### Added

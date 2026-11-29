@@ -29,7 +29,7 @@ cd "$src"
 
 meson setup "$tmp/build" --cross-file ".ci/$triplet.txt" \
     --auto-features=enabled --fatal-meson-warnings -Dwerror=true \
-    -Dwrap_mode=forcefallback \
+    -Dwrap_mode=forcefallback -Dpacketdup-hack=true \
     -Dqal-hard-linked=true -Dqal-static-prefix="$tmp/openal-prefix" \
     -Dgame-build-options=optimization=s,b_lto=true \
     -Dsdl2=disabled -Dwayland=disabled -Dx11=disabled
