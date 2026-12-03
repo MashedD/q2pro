@@ -928,9 +928,7 @@ bool vk_bake_world_rt_ao(const bsp_t *bsp,
     vk.CmdSetViewport(cmd, 0, 1, &viewport);
     vk.CmdSetScissor(cmd, 0, 1, &scissor);
     vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.rt_ao_pipeline);
-    vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                             vk.rt_ao_pipeline_layout, 0, 1,
-                             &vk.rt_descriptor_set, 0, NULL);
+    vk_bind_rt_descriptor(cmd, vk.rt_ao_pipeline_layout, 0);
     vk.CmdBindVertexBuffers(cmd, 0, 1, &bake_mesh.vertices.buffer, &offset);
     vk.CmdBindIndexBuffer(cmd, bake_mesh.indices.buffer, 0,
                           VK_INDEX_TYPE_UINT32);
@@ -1115,6 +1113,203 @@ void vk_probe_raytracing(void)
     else
         Q_strlcpy(vk.raytracing_reason, "disabled by vk_raytracing",
                   sizeof(vk.raytracing_reason));
+}
+#endif
+
+#if USE_VULKAN_RAYTRACING
+// Models are not in the acceleration structure: their frames change every
+// frame, and rebuilding acceleration structures for them would cost more
+// than a small GPU can spare. Instead each model that should cast a shadow
+// becomes a capsule, a line segment with a radius, from its frame's bounding
+// box. The world shaders intersect the capsules analytically, which is
+// cheap and gives soft edges for free.
+//
+// The buffer holds one slot per swapchain image. A slot has a header, then
+// the capsules: two vec4 each, the ends of the segment, with the radius in
+// the first one's w.
+typedef struct {
+    uint32_t count;
+    uint32_t reserved[3];
+    float strength;
+    float reserved_params[3];
+    float capsules[VK_RT_MAX_CAPSULES][2][4];
+} vk_gpu_capsules_t;
+
+bool vk_create_rt_capsule_buffer(void)
+{
+    VkDeviceSize alignment =
+        vk.physical_device_properties.limits.minStorageBufferOffsetAlignment;
+    VkDeviceSize stride = sizeof(vk_gpu_capsules_t);
+    if (alignment > 1)
+        stride = (stride + alignment - 1) / alignment * alignment;
+
+    VkDeviceSize size = stride * VK_RT_CAPSULE_SLOTS;
+    if (!vk_create_buffer(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                          &vk.rt_capsule_buffer.buffer,
+                          &vk.rt_capsule_buffer.memory))
+        return false;
+    vk.rt_capsule_buffer.size = size;
+
+    VkResult result = vk.MapMemory(vk.device, vk.rt_capsule_buffer.memory,
+                                   0, size, 0, &vk.rt_capsule_mapped);
+    if (result != VK_SUCCESS) {
+        vk.rt_capsule_mapped = NULL;
+        vk_destroy_buffer(&vk.rt_capsule_buffer);
+        return vk_fail_result("vkMapMemory", result);
+    }
+    memset(vk.rt_capsule_mapped, 0, size);
+    vk.rt_capsule_stride = stride;
+
+    VkDescriptorBufferInfo buffer_info = {
+        .buffer = vk.rt_capsule_buffer.buffer,
+        .range = sizeof(vk_gpu_capsules_t),
+    };
+    VkWriteDescriptorSet write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = vk.rt_descriptor_set,
+        .dstBinding = 3,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
+        .pBufferInfo = &buffer_info,
+    };
+    vk.UpdateDescriptorSets(vk.device, 1, &write, 0, NULL);
+    return true;
+}
+
+void vk_destroy_rt_capsule_buffer(void)
+{
+    if (vk.device && vk.rt_capsule_mapped)
+        vk.UnmapMemory(vk.device, vk.rt_capsule_buffer.memory);
+    vk.rt_capsule_mapped = NULL;
+    vk_destroy_buffer(&vk.rt_capsule_buffer);
+    vk.rt_capsule_stride = 0;
+}
+
+static uint32_t vk_rt_capsule_slot(void)
+{
+    return vk.current_image % VK_RT_CAPSULE_SLOTS;
+}
+
+// Binds the ray tracing set with this frame's capsules. Every bind of the
+// set must give the offset, since the capsules are a dynamic buffer.
+void vk_bind_rt_descriptor(VkCommandBuffer cmd, VkPipelineLayout layout,
+                           uint32_t set_index)
+{
+    uint32_t offset = (uint32_t)(vk_rt_capsule_slot() * vk.rt_capsule_stride);
+    vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+                             set_index, 1, &vk.rt_descriptor_set, 1, &offset);
+}
+
+// Turns a model into a capsule along the longest axis of its frame's
+// bounding box. Bodies standing up get a vertical capsule and corpses a
+// lying one. The box includes arms and weapons, so the capsule is made a
+// bit thinner than the box to look like the body rather than its reach.
+static bool vk_rt_entity_capsule(const entity_t *ent, float out[2][4])
+{
+    if (ent->model & BIT(31))
+        return false;
+    if (ent->flags & (RF_WEAPONMODEL | RF_VIEWERMODEL | RF_TRANSLUCENT |
+                      RF_BEAM | RF_FLARE | RF_SHELL_MASK | RF_NOSHADOW |
+                      RF_BLOOM_ONLY))
+        return false;
+
+    const vk_model_t *model = vk_model_for_handle(ent->model);
+    if (!model || model->type != VK_MODEL_ALIAS || !model->alias_frames ||
+        model->frame_count <= 0)
+        return false;
+
+    const vk_alias_frame_t *frame =
+        &model->alias_frames[ent->frame % model->frame_count];
+    float scale = ent->scale ? ent->scale : 1.0f;
+    vec3_t mins, maxs, size, center;
+    VectorScale(frame->bounds[0], scale, mins);
+    VectorScale(frame->bounds[1], scale, maxs);
+    VectorSubtract(maxs, mins, size);
+    VectorAvg(mins, maxs, center);
+
+    int axis_index = 0;
+    if (size[1] > size[axis_index])
+        axis_index = 1;
+    if (size[2] > size[axis_index])
+        axis_index = 2;
+    float across = 0.0f;
+    for (int i = 0; i < 3; i++)
+        if (i != axis_index)
+            across += size[i];
+    float radius = across * 0.25f * 0.8f;
+    // Too small to see the shadow of: gibs, ammo, debris.
+    if (radius < 4.0f)
+        return false;
+
+    float half_length = max(size[axis_index] * 0.5f - radius, 0.0f);
+    vec3_t local[2], axis[3];
+    VectorCopy(center, local[0]);
+    VectorCopy(center, local[1]);
+    local[0][axis_index] -= half_length;
+    local[1][axis_index] += half_length;
+
+    AnglesToAxis(ent->angles, axis);
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 3; j++)
+            out[i][j] = ent->origin[j] + local[i][0] * axis[0][j] +
+                        local[i][1] * axis[1][j] + local[i][2] * axis[2][j];
+        out[i][3] = 0.0f;
+    }
+    out[0][3] = radius;
+    return true;
+}
+
+// Fills this frame's slot with the capsules of the models nearest to the
+// view. With vk_rt_entity_shadows 0 the slot is empty and the shaders skip
+// the capsules altogether.
+void vk_update_rt_capsules(const refdef_t *fd)
+{
+    if (!vk.rt_capsule_mapped)
+        return;
+
+    vk_gpu_capsules_t *slot = (vk_gpu_capsules_t *)
+        ((byte *)vk.rt_capsule_mapped +
+         vk_rt_capsule_slot() * vk.rt_capsule_stride);
+    float strength = vk_rt_entity_shadows ?
+        Cvar_ClampValue(vk_rt_entity_shadows, 0.0f, 1.0f) : 0.0f;
+    slot->count = 0;
+    slot->strength = strength;
+    if (strength <= 0.0f || !fd || !fd->entities ||
+        (fd->rdflags & RDF_NOWORLDMODEL) ||
+        (vk_drawentities && !vk_drawentities->integer))
+        return;
+
+    float distances[VK_RT_MAX_CAPSULES];
+    uint32_t count = 0;
+    for (int i = 0; i < fd->num_entities; i++) {
+        float capsule[2][4];
+        if (!vk_rt_entity_capsule(&fd->entities[i], capsule))
+            continue;
+
+        vec3_t delta;
+        VectorSubtract(fd->entities[i].origin, fd->vieworg, delta);
+        float distance = VectorLength(delta);
+        if (distance > 1024.0f)
+            continue;
+
+        // Keep the nearest ones: replace the farthest kept capsule.
+        uint32_t index = count;
+        if (count == VK_RT_MAX_CAPSULES) {
+            index = 0;
+            for (uint32_t j = 1; j < count; j++)
+                if (distances[j] > distances[index])
+                    index = j;
+            if (distances[index] <= distance)
+                continue;
+        } else {
+            count++;
+        }
+        distances[index] = distance;
+        memcpy(slot->capsules[index], capsule, sizeof(capsule));
+    }
+    slot->count = count;
 }
 #endif
 

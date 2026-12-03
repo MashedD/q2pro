@@ -1119,12 +1119,14 @@ void vk_draw_world_mesh(const mat4_t mvp, bool marked_only,
                        (pixel_world ? vk.pixel_world_pipeline : pipeline));
 #if USE_VULKAN_RAYTRACING
     if (vk.raytracing_active && vk.rt_descriptor_set) {
-        if (ray_pixel)
-            vk_bind_pixel_world_descriptor(cmd, 3, vk.rt_descriptor_set);
-        else if (!pixel_world)
-            vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                     vk.rect_pipeline_layout, 1, 1,
-                                     &vk.rt_descriptor_set, 0, NULL);
+        if (ray_pixel) {
+            if (vk.bound_pixel_world_descriptors[3] != vk.rt_descriptor_set) {
+                vk_bind_rt_descriptor(cmd, vk.pixel_world_pipeline_layout, 3);
+                vk.bound_pixel_world_descriptors[3] = vk.rt_descriptor_set;
+            }
+        } else if (!pixel_world) {
+            vk_bind_rt_descriptor(cmd, vk.rect_pipeline_layout, 1);
+        }
     }
 #endif
     if (pixel_world)

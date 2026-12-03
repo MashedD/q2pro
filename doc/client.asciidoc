@@ -1053,6 +1053,15 @@ vk_rt_shadow_fringe::
     Colored edges on the soft shadows of the strongest nearby dynamic light.
     Default value is 0.6.
 
+vk_rt_entity_shadows::
+    Soft shadows of players, monsters, corpses and larger items, from 0 to 1.
+    They fall from dynamic lights such as shots, explosions and muzzle
+    flashes and, with ‘vk_rt_sunlight’, from the sun, and darken the floor
+    and walls right next to the model. Models are not ray traced: each of
+    the 32 nearest within 1024 units stands in as a capsule taken from its
+    bounding box, so the shadows have the model's size rather than its exact
+    shape. Default value is 0 (disabled).
+
 vk_rt_light_ripples::
     Animated rings of light around strong dynamic lights. Default value is
     0.6.
