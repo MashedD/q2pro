@@ -67,6 +67,9 @@ the Free Software Foundation; either version 2 of the License, or
 // overwrites capsules that an earlier frame still reads.
 #define VK_RT_MAX_CAPSULES  32
 #define VK_RT_CAPSULE_SLOTS 8
+// Rail paths that light the world for a moment (vk_rt_rail_light), kept
+// in the same per-frame slot as the capsules.
+#define VK_RT_MAX_RAIL_LIGHTS 4
 #endif
 
 typedef struct {
@@ -923,6 +926,7 @@ extern cvar_t *vk_rt_emissive_halo;
 extern cvar_t *vk_rt_emissive_motes;
 extern cvar_t *vk_rt_energy_collapse;
 extern cvar_t *vk_rt_entity_shadows;
+extern cvar_t *vk_rt_rail_light;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;
 extern cvar_t *vk_rt_impact_marks;
