@@ -456,6 +456,81 @@ static void write_box_blur(sizebuf_t *buf)
     )
 }
 
+// Contact shadows (gl_contact_shadows, GL_DrawContactShadows), the same as
+// vk_contact.frag: rays go up and to the sides from each pixel through the
+// depth buffer, bound to u_texture. u_fog_color holds the projection
+// entries P00, P11, P22 and P32, u_heightfog_start world up in view space
+// and the strength, u_heightfog_end world x in view space and the length of
+// the rays, u_vieworg world y in view space, w_amp the size of a texel.
+static void write_contact_shadow(sizebuf_t *buf)
+{
+    GLSL(
+        vec3 contact_pos(vec2 uv) {
+            float d = texture(u_texture, uv).r * 2.0 - 1.0;
+            float z = -u_fog_color.w / min(d + u_fog_color.z, -0.00001);
+            vec2 ndc = uv * 2.0 - 1.0;
+            return vec3(ndc.x * -z / u_fog_color.x, ndc.y * -z / u_fog_color.y, z);
+        }
+
+        vec2 contact_uv(vec3 p) {
+            return vec2(u_fog_color.x * p.x, u_fog_color.y * p.y) / -p.z * 0.5 + 0.5;
+        }
+
+        vec3 contact_nearer(vec3 p, vec3 a, vec3 b) {
+            return abs(a.z - p.z) < abs(b.z - p.z) ? a - p : p - b;
+        }
+
+        float contact_darkness(vec2 uv) {
+            if (texture(u_texture, uv).r >= 0.99999)
+                return 0.0;
+            vec3 p = contact_pos(uv);
+            float dist = -p.z;
+            if (dist < 16.0)
+                return 0.0;
+
+            vec3 dx = contact_nearer(p, contact_pos(uv + vec2(w_amp.x, 0.0)),
+                                        contact_pos(uv - vec2(w_amp.x, 0.0)));
+            vec3 dy = contact_nearer(p, contact_pos(uv + vec2(0.0, w_amp.y)),
+                                        contact_pos(uv - vec2(0.0, w_amp.y)));
+            vec3 n = normalize(cross(dx, dy));
+            if (dot(n, p) > 0.0)
+                n = -n;
+
+            float len = u_heightfog_end.w;
+            float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
+                                                       vec2(0.06711056, 0.00583715))));
+            vec3 origin = p + n * (0.5 + dist * 0.003);
+            float bias = 0.5 + dist * 0.004;
+            float occlusion = 0.0;
+
+            for (int k = 0; k < 4; k++) {
+                float angle = (float(k) + 0.5) * 1.5707963;
+                vec3 side = cos(angle) * u_heightfog_end.xyz + sin(angle) * u_vieworg.xyz;
+                vec3 dir = normalize(u_heightfog_start.xyz + side);
+                if (dot(n, dir) < 0.05)
+                    continue;
+                for (int i = 1; i <= 8; i++) {
+                    float t = len * (float(i) - noise) / 8.0;
+                    vec3 q = origin + dir * t;
+                    if (q.z > -1.0)
+                        break;
+                    vec2 quv = contact_uv(q);
+                    if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0))))
+                        break;
+                    float behind = contact_pos(quv).z - q.z;
+                    if (behind > bias && behind < len * 1.5) {
+                        occlusion += 1.0 - 0.6 * t / len;
+                        break;
+                    }
+                }
+            }
+
+            float fade = 1.0 - smoothstep(1200.0, 2000.0, dist);
+            return clamp(occlusion * 0.25 * u_heightfog_start.w * 1.5 * fade, 0.0, 0.85);
+        }
+    )
+}
+
 // XXX: this is very broken. but that's how it is in re-release.
 static void write_height_fog(sizebuf_t *buf, glStateBits_t bits)
 {
@@ -568,6 +643,9 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
     else if (bits & GLS_BLUR_BOX)
         write_box_blur(buf);
 
+    if (bits & GLS_CONTACT_SHADOW)
+        write_contact_shadow(buf);
+
     GLSF("void main() {\n");
     if (bits & GLS_CLASSIC_SKY) {
         GLSL(
@@ -611,7 +689,9 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
             })
         }
 
-        if (bits & GLS_BLUR_MASK)
+        if (bits & GLS_CONTACT_SHADOW)
+            GLSL(vec4 diffuse = vec4(0.0, 0.0, 0.0, contact_darkness(tc));)
+        else if (bits & GLS_BLUR_MASK)
             GLSL(vec4 diffuse = blur(u_texture, tc, u_fog_color.xy);)
         else
             GLSL(vec4 diffuse = texture(u_texture, tc);)

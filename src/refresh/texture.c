@@ -1210,8 +1210,10 @@ bool GL_InitFramebuffers(void)
 {
     int scene_w = 0, scene_h = 0, bloom_w = 0, bloom_h = 0;
 
+    bool contact = gl_contact_shadows->value > 0;
+
     if (gl_waterwarp->integer || gl_bloom->integer ||
-        gl_heathaze->value > 0) {
+        gl_heathaze->value > 0 || contact) {
         scene_w = glr.fd.width;
         scene_h = glr.fd.height;
     }
@@ -1239,11 +1241,29 @@ bool GL_InitFramebuffers(void)
     qglFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene_w ? TEXNUM_PP_SCENE : GL_NONE, 0);
     qglFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, bloom_w ? TEXNUM_PP_BLOOM : GL_NONE, 0);
 
+    // Contact shadows read the depth buffer afterwards, so then it is a
+    // texture rather than a renderbuffer.
     qglBindRenderbuffer(GL_RENDERBUFFER, gl_static.renderbuffer);
-    qglRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, scene_w, scene_h);
+    qglRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8,
+                           contact ? 0 : scene_w, contact ? 0 : scene_h);
     qglBindRenderbuffer(GL_RENDERBUFFER, 0);
 
-    qglFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, scene_w ? gl_static.renderbuffer : GL_NONE);
+    GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_DEPTH);
+    qglTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8,
+                  contact ? glr.fd.width : 0, contact ? glr.fd.height : 0, 0,
+                  GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    if (contact) {
+        qglFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, GL_NONE);
+        qglFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, TEXNUM_PP_DEPTH, 0);
+    } else {
+        qglFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, GL_NONE, 0);
+        qglFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, scene_w ? gl_static.renderbuffer : GL_NONE);
+    }
 
     CHECK_FB(scene_w, "FBO_SCENE");
 

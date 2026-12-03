@@ -80,6 +80,7 @@ cvar_t *vk_rt_afterglow;
 cvar_t *vk_rt_sunlight;
 cvar_t *vk_rt_entity_shadows;
 cvar_t *vk_refraction;
+cvar_t *vk_contact_shadows;
 cvar_t *vk_rt_rail_light;
 cvar_t *vk_rt_emissive_halo;
 cvar_t *vk_rt_emissive_flicker;
@@ -2555,6 +2556,7 @@ bool VKR_Init(bool total)
     vk_showbloom = Cvar_Get("gl_showbloom", "0", CVAR_CHEAT);
     vk_waterwarp = Cvar_Get("gl_waterwarp", "0", 0);
     vk_refraction = Cvar_Get("vk_refraction", "0", CVAR_ARCHIVE);
+    vk_contact_shadows = Cvar_Get("gl_contact_shadows", "0", CVAR_ARCHIVE);
     R_InitHeatHaze();
     vk_bloom_sigma = Cvar_Get("gl_bloom_sigma", "4", 0);
     vk_bloom_lamps = Cvar_Get("gl_bloom_lamps", "1", CVAR_ARCHIVE);
@@ -3518,8 +3520,9 @@ void VKR_BeginFrame(void)
     vk.frame_heathaze = vk_heathaze_enabled_for_frame();
     vk.frame_ssr = vk_ssr_enabled_for_frame();
     vk.frame_refraction = vk_refraction_enabled_for_frame();
+    vk.frame_contact = vk_contact_enabled_for_frame();
     bool postprocess = vk.frame_bloom || vk.frame_waterwarp || vk.frame_ssr ||
-        vk.frame_heathaze || vk.frame_refraction;
+        vk.frame_heathaze || vk.frame_refraction || vk.frame_contact;
 
     // The postprocess target is selected from the previous refdef before the
     // client submits this frame. Do not otherwise reuse that refdef: menu-only

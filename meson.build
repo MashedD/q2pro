@@ -366,6 +366,7 @@ if vulkan.found()
                     'vk_refraction.vert', 'vk_refraction.frag',
                     'vk_bloom_downscale.frag', 'vk_bloom_blur.frag',
                     'vk_ssr.vert', 'vk_ssr.frag', 'vk_ssr_resolve.frag',
+                    'vk_contact.frag',
                     'vk_scene.frag',
                     'vk_color3d.vert', 'vk_color3d.frag',
                     'vk_snow.vert',

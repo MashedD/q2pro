@@ -90,7 +90,7 @@ typedef uint64_t glStateBits_t;
 #define TAB_COS(x)  gl_static.sintab[((x) + 64) & 255]
 
 // auto textures
-#define NUM_AUTO_TEXTURES       13
+#define NUM_AUTO_TEXTURES       14
 #define AUTO_TEX(n)             gl_static.texnums[n]
 
 #define TEXNUM_DEFAULT          AUTO_TEX(0)
@@ -106,6 +106,7 @@ typedef uint64_t glStateBits_t;
 #define TEXNUM_PP_BLOOM         AUTO_TEX(10)
 #define TEXNUM_PP_BLUR_0        AUTO_TEX(11)
 #define TEXNUM_PP_BLUR_1        AUTO_TEX(12)
+#define TEXNUM_PP_DEPTH         AUTO_TEX(13)
 
 // framebuffers
 #define FBO_COUNT   3
@@ -303,6 +304,7 @@ extern cvar_t *gl_md5_distance;
 #endif
 extern cvar_t *gl_damageblend_frac;
 extern cvar_t *gl_waterwarp;
+extern cvar_t *gl_contact_shadows;
 extern cvar_t *gl_bloom;
 extern cvar_t *gl_drawworld;
 extern cvar_t *gl_bloom_lamps;
@@ -613,6 +615,7 @@ void GL_LoadWorld(const char *name);
 #define GLS_SNOW_LIGHTS         BIT_ULL(39)
 #define GLS_PUDDLE              BIT_ULL(40)
 #define GLS_HEAT_HAZE           BIT_ULL(41)
+#define GLS_CONTACT_SHADOW      BIT_ULL(42)
 
 #define GLS_BLUR_GAUSS          BIT_ULL(32)
 #define GLS_BLUR_BOX            BIT_ULL(33)
@@ -633,10 +636,11 @@ void GL_LoadWorld(const char *name);
                                  GLS_GLOWMAP_ENABLE | GLS_SKY_MASK | GLS_DEFAULT_FLARE | GLS_MESH_MASK | \
                                  GLS_FOG_MASK | GLS_BLOOM_MASK | GLS_BLUR_MASK | GLS_INTENSITY_2D | \
                                  GLS_SKINTINT | GLS_SNOW | GLS_SNOW_LIGHTS | GLS_PUDDLE | \
-                                 GLS_HEAT_HAZE)
+                                 GLS_HEAT_HAZE | GLS_CONTACT_SHADOW)
 #define GLS_UNIFORM_MASK        (GLS_WARP_ENABLE | GLS_LIGHTMAP_ENABLE | GLS_INTENSITY_ENABLE | \
                                  GLS_SKY_MASK | GLS_FOG_MASK | GLS_BLUR_MASK | GLS_INTENSITY_2D | \
-                                 GLS_SKINTINT | GLS_SNOW_LIGHTS | GLS_PUDDLE | GLS_HEAT_HAZE)
+                                 GLS_SKINTINT | GLS_SNOW_LIGHTS | GLS_PUDDLE | GLS_HEAT_HAZE | \
+                                 GLS_CONTACT_SHADOW)
 #define GLS_SCROLL_MASK         (GLS_SCROLL_ENABLE | GLS_SCROLL_X | GLS_SCROLL_Y | GLS_SCROLL_FLIP | GLS_SCROLL_SLOW)
 
 typedef enum {

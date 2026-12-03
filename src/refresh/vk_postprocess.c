@@ -179,6 +179,64 @@ void vk_capture_refraction(const refdef_t *fd)
     vk_set_3d_viewport(fd);
 }
 
+// The darkness that contact shadows put over the view, made the first time
+// it is needed, so that it takes no memory while they are off.
+static bool vk_create_contact_target(void)
+{
+    static bool warned;
+
+    if (vk.contact_framebuffer)
+        return true;
+    if (warned)
+        return false;
+
+    // half the size of the view, like the reflections: the shadows are
+    // soft, and filtering when they are put over the view smooths them
+    if (!vk_create_color_target(&vk.contact_texture,
+                                max(vk.scene_texture.width / 2, 1),
+                                max(vk.scene_texture.height / 2, 1),
+                                vk.swapchain_format, 0))
+        goto fail;
+    vk_update_texture_descriptor_with_sampler(&vk.contact_texture,
+                                              vk.postprocess_sampler);
+    vk.contact_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VkFramebufferCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
+        .renderPass = vk.bloom_render_pass,
+        .attachmentCount = 1,
+        .pAttachments = &vk.contact_texture.view,
+        .width = vk.contact_texture.width,
+        .height = vk.contact_texture.height,
+        .layers = 1,
+    };
+    VkResult result = vk.CreateFramebuffer(vk.device, &info, NULL,
+                                           &vk.contact_framebuffer);
+    if (result == VK_SUCCESS)
+        return true;
+    vk_fail_result("vkCreateFramebuffer(contact shadows)", result);
+    vk_destroy_texture_resource(&vk.contact_texture);
+    vk.contact_framebuffer = VK_NULL_HANDLE;
+
+fail:
+    Com_WPrintf("Vulkan contact shadows are off: %s\n", Com_GetLastError());
+    warned = true;
+    return false;
+}
+
+// Contact shadows read the depth buffer like the reflections do, so they
+// need what those need (MSAA off), but not ray tracing. They are left out
+// under water with gl_waterwarp, which moves the view but not the shadows.
+bool vk_contact_enabled_for_frame(void)
+{
+    return vk_contact_shadows && vk_contact_shadows->value > 0.0f &&
+        vk.fd_valid && !(vk.fd.rdflags & RDF_NOWORLDMODEL) &&
+        !((vk.fd.rdflags & RDF_UNDERWATER) && vk_waterwarp &&
+          vk_waterwarp->integer > 0) &&
+        vk.ssr_ready && vk.contact_pipeline && vk.scene_framebuffer &&
+        vk.scene_texture.image && vk_create_contact_target();
+}
+
 bool vk_ssr_enabled_for_frame(void)
 {
 #if USE_VULKAN_RAYTRACING
@@ -342,6 +400,11 @@ void vk_composite_scene_texture(void)
 
     if (vk.frame_heathaze && vk.fd_valid)
         vk_draw_heat_haze();
+
+    if (vk.frame_contact) {
+        const vec4_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
+        vk_draw_refdef_texture(vk.texture_pipeline, &vk.contact_texture, white);
+    }
 }
 
 void vk_draw_fullscreen_texture_sized(VkPipeline pipeline,
@@ -508,6 +571,78 @@ static void vk_render_ssr(void)
                         VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
 }
 
+// Finds the contact shadows of this frame's view in the depth buffer, into
+// vk.contact_texture, after the scene pass has ended.
+static void vk_render_contact_shadows(void)
+{
+    if (!vk.frame_contact)
+        return;
+
+    VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
+    if (vk.render_pass_active) {
+        vk.CmdEndRenderPass(cmd);
+        vk.render_pass_active = false;
+    }
+    // the SSR descriptor set has the scene in binding 0, which has to be
+    // in a readable layout although the shader leaves it alone
+    vk_transition_scene(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_SHADER_READ_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_color_target(cmd, &vk.bloom_source_texture,
+                               &vk.bloom_source_layout,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_depth(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_SHADER_READ_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_color_target(cmd, &vk.contact_texture, &vk.contact_layout,
+                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+
+    const VkClearColorValue clear = { .float32 = { 0, 0, 0, 0 } };
+    vk_begin_render_pass_sized(vk.bloom_render_pass, vk.contact_framebuffer,
+                               clear, max(vk.contact_texture.width, 1),
+                               max(vk.contact_texture.height, 1));
+
+    mat4_t proj, view;
+    vk_projection_matrix(proj, vk.fd.fov_x, vk.fd.fov_y, vk.fd.rdflags);
+    vk_view_matrix(view, &vk.fd);
+    float sw = max((float)vk.swapchain_extent.width, 1.0f);
+    float sh = max((float)vk.swapchain_extent.height, 1.0f);
+    vk_contact_push_t push = {
+        .projection = { proj[0], proj[5], proj[10], proj[14] },
+        .up = { view[8], view[9], view[10],
+                Cvar_ClampValue(vk_contact_shadows, 0.0f, 1.0f) },
+        .axis_x = { view[0], view[1], view[2], 40.0f },
+        .axis_y = { view[4], view[5], view[6], 0.0f },
+        .viewport = { vk.fd.x / sw, vk.fd.y / sh,
+                      vk.fd.width / sw, vk.fd.height / sh },
+    };
+    vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                       vk.contact_pipeline);
+    vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                             vk.ssr_pipeline_layout, 0, 1,
+                             &vk.ssr_descriptor_set, 0, NULL);
+    vk.CmdPushConstants(cmd, vk.ssr_pipeline_layout,
+                        VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+    vk.CmdDraw(cmd, 6, 1, 0, 0);
+    c.trisDrawn += 2;
+    vk.CmdEndRenderPass(cmd);
+    vk.render_pass_active = false;
+    vk_reset_bind_cache();
+    vk_transition_color_target(cmd, &vk.contact_texture, &vk.contact_layout,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_depth(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
+}
+
 static void vk_composite_ssr(void)
 {
     if (!vk.frame_ssr)
@@ -525,7 +660,7 @@ static void vk_composite_ssr(void)
 void vk_finish_postprocess_scene(void)
 {
     if (!vk.frame_bloom && !vk.frame_waterwarp && !vk.frame_ssr &&
-        !vk.frame_heathaze && !vk.frame_refraction)
+        !vk.frame_heathaze && !vk.frame_refraction && !vk.frame_contact)
         return;
 
     VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
@@ -534,6 +669,7 @@ void vk_finish_postprocess_scene(void)
     // Reflections trace this frame's view; without one there is nothing to
     // reflect, and the resolve target holds a previous frame's.
     vk.frame_ssr = vk.frame_ssr && vk.fd_valid;
+    vk.frame_contact = vk.frame_contact && vk.fd_valid;
 
     // Entities that only feed bloom are drawn while the scene pass is still
     // open. Screen-space reflections end that pass, and drawing them later
@@ -546,6 +682,7 @@ void vk_finish_postprocess_scene(void)
     }
 
     vk_render_ssr();
+    vk_render_contact_shadows();
 
     if (bloom) {
         const vec4_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -680,6 +817,7 @@ void vk_finish_postprocess_scene(void)
     vk.frame_waterwarp = false;
     vk.frame_heathaze = false;
     vk.frame_refraction = false;
+    vk.frame_contact = false;
     vk.frame_ssr = false;
 }
 
