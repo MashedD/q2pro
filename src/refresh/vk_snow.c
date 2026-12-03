@@ -149,9 +149,7 @@ void vk_draw_snow_cover(const refdef_t *fd)
     else if (vk.raytracing_active && vk.rt_descriptor_set && vk.rt_tlas.handle &&
         vk.snow_rt_pipelines[full]) {
         pipeline = vk.snow_rt_pipelines[full];
-        vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                 vk.rect_pipeline_layout, 1, 1,
-                                 &vk.rt_descriptor_set, 0, NULL);
+        vk_bind_rt_descriptor(cmd, vk.rect_pipeline_layout, 1);
     }
 #endif
     vk_bind_pipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

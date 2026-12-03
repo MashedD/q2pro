@@ -36,6 +36,18 @@ layout(std430, set = 3, binding = 1) readonly buffer SurfaceLights {
     uint light_indices[];
 };
 layout(set = 3, binding = 2) uniform sampler2D rt_static_sampler;
+// Models as capsules (vk_rt_entity_shadows): a segment from a.xyz to b.xyz
+// with radius a.w. They are not in the acceleration structure, so their
+// shadows are found analytically.
+struct Capsule {
+    vec4 a;
+    vec4 b;
+};
+layout(std430, set = 3, binding = 3) readonly buffer Capsules {
+    uvec4 capsule_info;
+    vec4 capsule_params;
+    Capsule capsules[32];
+};
 // Material map (vk_rt_materials): tangent space normal in RGB, roughness
 // shift in alpha. The default map has a zero normal, meaning none.
 layout(set = 4, binding = 0) uniform sampler2D material_sampler;
@@ -134,6 +146,94 @@ float dynamic_light_visibility(vec3 origin, vec3 delta, float range,
     penumbra = smoothstep(0.12, 0.55,
                           abs(first_visibility - second_visibility));
     return 0.5 * (first_visibility + second_visibility);
+}
+
+// How much light from ray origin + direction * max_distance gets past one
+// capsule. The penumbra widens with the distance from the receiver to the
+// capsule, as behind a real body under a light of some size.
+float capsule_visibility(vec3 origin, vec3 direction, float max_distance,
+                         vec3 a, vec3 b, float radius, float spread)
+{
+    vec3 ba = b - a;
+    vec3 oa = origin - a;
+    float baba = max(dot(ba, ba), 0.0001);
+    float bard = dot(ba, direction);
+    float baoa = dot(ba, oa);
+    float rdoa = dot(direction, oa);
+    // Closest points of the ray and the segment, the segment's first.
+    float denominator = baba - bard * bard;
+    float h = denominator > 0.0001 ?
+        clamp((baoa - bard * rdoa) / denominator, 0.0, 1.0) : 0.5;
+    float t = clamp(dot(a + ba * h - origin, direction), 0.0, max_distance);
+    h = clamp(dot(origin + direction * t - a, ba) / baba, 0.0, 1.0);
+    float gap = distance(origin + direction * t, a + ba * h) - radius;
+    float penumbra = max(1.5, t * spread);
+    return smoothstep(-0.5 * penumbra, 0.5 * penumbra, gap);
+}
+
+// Light from point light_position reaching origin past every capsule.
+// A capsule around the light itself, such as a monster's own muzzle flash,
+// would darken everything; those are left out.
+float capsules_light_visibility(vec3 origin, vec3 light_position,
+                                float spread)
+{
+    uint count = min(capsule_info.x, 32u);
+    float strength = capsule_params.x;
+    if (count == 0u || strength <= 0.0)
+        return 1.0;
+    vec3 delta = light_position - origin;
+    float max_distance = length(delta);
+    if (max_distance < 1.0)
+        return 1.0;
+    vec3 direction = delta / max_distance;
+    float visibility = 1.0;
+    for (uint i = 0u; i < count; i++) {
+        vec3 a = capsules[i].a.xyz;
+        vec3 b = capsules[i].b.xyz;
+        float radius = capsules[i].a.w;
+        vec3 ba = b - a;
+        float h = clamp(dot(light_position - a, ba) /
+                        max(dot(ba, ba), 0.0001), 0.0, 1.0);
+        if (distance(light_position, a + ba * h) < radius * 1.5)
+            continue;
+        visibility *= capsule_visibility(origin, direction, max_distance,
+                                         a, b, radius, spread);
+    }
+    return mix(1.0, visibility, strength);
+}
+
+// Light from the sky in a fixed direction past every capsule.
+float capsules_direction_visibility(vec3 origin, vec3 direction)
+{
+    return capsules_light_visibility(origin, origin + direction * 384.0,
+                                     0.12);
+}
+
+// Soft darkening of the ground and walls next to a model, which lightmaps
+// cannot have: the share of the sky a sphere around the nearest point of
+// each capsule hides.
+float capsules_ambient_visibility(vec3 position, vec3 normal)
+{
+    uint count = min(capsule_info.x, 32u);
+    float strength = capsule_params.x;
+    if (count == 0u || strength <= 0.0)
+        return 1.0;
+    float visibility = 1.0;
+    for (uint i = 0u; i < count; i++) {
+        vec3 a = capsules[i].a.xyz;
+        vec3 ba = capsules[i].b.xyz - a;
+        float radius = capsules[i].a.w;
+        float h = clamp(dot(position - a, ba) / max(dot(ba, ba), 0.0001),
+                        0.0, 1.0);
+        vec3 to_capsule = a + ba * h - position;
+        float l = max(length(to_capsule), 0.001);
+        float facing = clamp(dot(normal, to_capsule / l) * 0.75 + 0.25,
+                             0.0, 1.0);
+        float occlusion = facing * min(radius * radius / (l * l), 1.0) *
+            (1.0 - smoothstep(2.0 * radius, 4.0 * radius, l));
+        visibility *= 1.0 - 0.8 * occlusion;
+    }
+    return mix(1.0, visibility, strength);
 }
 
 vec2 material_params(float packed)
@@ -375,6 +475,8 @@ vec3 dynamic_light(vec3 shading_normal, vec3 geometric_normal,
         float penumbra;
         float visibility = dynamic_light_visibility(
             ray_origin, ray_delta, range, contribution, i, penumbra);
+        visibility *= capsules_light_visibility(ray_origin, shadow_target,
+            clamp(range * 0.0004, 0.06, 0.20));
         vec3 radiance = pc.dlight_colors[i].rgb * energy * visibility;
         light += radiance;
         if (cached_afterglow)
@@ -883,7 +985,8 @@ void main()
                     scattering_control * 0.30;
             }
         }
-        lm *= ao * material_relief;
+        lm *= ao * material_relief *
+              capsules_ambient_visibility(v_position, normal);
         vec3 base_lighting = (lm + pc.scroll.www) * pc.color.rgb;
 
         // Keep the raster/lightmap result authoritative, then add localized,
@@ -1028,6 +1131,9 @@ void main()
         vec3 sunlight_add = texel.rgb * vec3(1.0, 0.70, 0.40) * 0.42 *
             material_sunlight(pc.rt_params.z) * sun_facing *
             sun_openness * sky_mask;
+        if (sunlight_add != vec3(0.0))
+            sunlight_add *= capsules_direction_visibility(
+                v_position + normal * 0.5, sun_direction);
         float sunlight_luma = dot(sunlight_add, luma_weights);
         sunlight_add *= min(1.0, 0.12 /
                             max(sunlight_luma, 0.000001));

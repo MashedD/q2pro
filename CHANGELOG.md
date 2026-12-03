@@ -6,6 +6,12 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `vk_rt_entity_shadows` gives players, monsters and items soft ray-traced
+  shadows under dynamic lights and sunlight, and darkens the ground at their
+  feet. The Ray-Traced Lighting menu has a "model shadows" entry.
+
 ## [1.7.5] - 2026-11-29
 
 ### Changed
