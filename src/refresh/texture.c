@@ -18,6 +18,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 */
 
 #include "gl.h"
+#include "heathaze.h"
 #include "common/prompt.h"
 #include "vk_backend.h"
 
@@ -1209,7 +1210,8 @@ bool GL_InitFramebuffers(void)
 {
     int scene_w = 0, scene_h = 0, bloom_w = 0, bloom_h = 0;
 
-    if (gl_waterwarp->integer || gl_bloom->integer) {
+    if (gl_waterwarp->integer || gl_bloom->integer ||
+        gl_heathaze->value > 0) {
         scene_w = glr.fd.width;
         scene_h = glr.fd.height;
     }
