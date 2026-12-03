@@ -49,6 +49,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #define RF_RT_ENERGY_COLLAPSE BIT_ULL(47)
 #define RF_RT_RAIL_IONIZATION BIT_ULL(48)
 #define RF_HEAT_HAZE          BIT_ULL(49)   // rocket exhaust, for gl_heathaze
+#define RF_RT_RAIL_LIGHT      BIT_ULL(50)   // origin to oldorigin
 
 typedef enum {
     RT_TELEPORT_STANDARD,

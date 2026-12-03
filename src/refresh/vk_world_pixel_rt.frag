@@ -43,10 +43,18 @@ struct Capsule {
     vec4 a;
     vec4 b;
 };
+// Rail paths lighting the world for a moment (vk_rt_rail_light): from
+// a.xyz to b.xyz, brightness a.w, reach b.w.
+struct RailLight {
+    vec4 a;
+    vec4 b;
+    vec4 color;
+};
 layout(std430, set = 3, binding = 3) readonly buffer Capsules {
-    uvec4 capsule_info;
+    uvec4 capsule_info;     // x capsules, y rail lights
     vec4 capsule_params;
     Capsule capsules[32];
+    RailLight rail_lights[4];
 };
 // Material map (vk_rt_materials): tangent space normal in RGB, roughness
 // shift in alpha. The default map has a zero normal, meaning none.
@@ -234,6 +242,42 @@ float capsules_ambient_visibility(vec3 position, vec3 normal)
         visibility *= 1.0 - 0.8 * occlusion;
     }
     return mix(1.0, visibility, strength);
+}
+
+// Light from the rails fired a moment ago. A rail lights the room along
+// its whole path; from each point, the nearest point of the path stands in
+// for it, which gives the light the path's shape and one shadow ray.
+vec3 rail_light(vec3 normal)
+{
+    uint count = min(capsule_info.y, 4u);
+    vec3 light = vec3(0.0);
+    for (uint i = 0u; i < count; i++) {
+        vec3 a = rail_lights[i].a.xyz;
+        vec3 ab = rail_lights[i].b.xyz - a;
+        float reach = rail_lights[i].b.w;
+        float h = clamp(dot(v_position - a, ab) / max(dot(ab, ab), 0.0001),
+                        0.0, 1.0);
+        vec3 delta = a + ab * h - v_position;
+        float distance_to_light = length(delta);
+        if (distance_to_light >= reach)
+            continue;
+        vec3 direction = delta / max(distance_to_light, 0.001);
+        vec3 oriented = dot(normal, direction) >= 0.0 ? normal : -normal;
+        float facing = max(dot(oriented, direction), 0.0);
+        float falloff = 1.0 - distance_to_light / reach;
+        falloff *= falloff;
+        float energy = rail_lights[i].a.w * falloff * (0.25 + 0.75 * facing);
+        if (energy < 0.004)
+            continue;
+
+        vec3 origin = v_position + oriented * dynamic_ray_bias(v_position);
+        float hit = trace_dynamic_hit_distance(origin, direction,
+                                               distance_to_light);
+        float visibility = hit < 0.0 ? 1.0 : 0.08;
+        visibility *= capsules_light_visibility(origin, a + ab * h, 0.10);
+        light += rail_lights[i].color.rgb * energy * visibility;
+    }
+    return light;
 }
 
 vec2 material_params(float packed)
@@ -946,6 +990,7 @@ void main()
                                          dynamic_ripple);
         surface_lighting = surface_light(shading_normal, static_lighting.rgb);
 #endif
+        dynamic_lighting += rail_light(normal);
         vec3 static_specular = surface_specular(shading_normal,
             material_reflect, material_roughness);
         if (rt_debug == 8) {

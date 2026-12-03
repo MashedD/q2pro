@@ -1073,6 +1073,14 @@ vk_rt_entity_shadows::
     bounding box, so the shadows have the model's size rather than its exact
     shape. Default value is 0 (disabled).
 
+vk_rt_rail_light::
+    A railgun shot lights the room along its whole path for a moment, from 0
+    to 1, in the color of the trail that is drawn (blue for the classic
+    trail, ‘cl_railcore_color’ or ‘cl_railspiral_color’ for the others).
+    Each lit point traces one shadow ray toward the nearest point of the
+    path, and with ‘vk_rt_entity_shadows’ models cast shadows from it too.
+    Up to 4 shots at once. Default value is 0 (disabled).
+
 vk_rt_light_ripples::
     Animated rings of light around strong dynamic lights. Default value is
     0.6.
