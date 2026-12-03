@@ -62,6 +62,11 @@ the Free Software Foundation; either version 2 of the License, or
 
 #if USE_VULKAN_RAYTRACING
 #define VK_RT_REQUIRED_EXTENSION_COUNT 3
+// Capsules that stand in for models in ray-traced shadows
+// (vk_rt_entity_shadows): one slot per swapchain image, so a frame never
+// overwrites capsules that an earlier frame still reads.
+#define VK_RT_MAX_CAPSULES  32
+#define VK_RT_CAPSULE_SLOTS 8
 #endif
 
 typedef struct {
@@ -630,6 +635,9 @@ typedef struct {
     VkPipeline rt_ao_pipeline;
     vk_acceleration_structure_t rt_tlas;
     vk_buffer_t rt_instance_buffer;
+    vk_buffer_t rt_capsule_buffer;
+    void *rt_capsule_mapped;
+    VkDeviceSize rt_capsule_stride;
 #endif
     VkDescriptorPool descriptor_pool;
     VkSampler sampler;
@@ -914,6 +922,7 @@ extern cvar_t *vk_rt_emissive_flicker;
 extern cvar_t *vk_rt_emissive_halo;
 extern cvar_t *vk_rt_emissive_motes;
 extern cvar_t *vk_rt_energy_collapse;
+extern cvar_t *vk_rt_entity_shadows;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;
 extern cvar_t *vk_rt_impact_marks;
@@ -1144,6 +1153,11 @@ void vk_load_rt_materials(void);
 void vk_probe_raytracing(void);
 void vk_rt_prefix_error(const char *stage);
 void vk_update_rt_ao_descriptor(void);
+bool vk_create_rt_capsule_buffer(void);
+void vk_destroy_rt_capsule_buffer(void);
+void vk_update_rt_capsules(const refdef_t *fd);
+void vk_bind_rt_descriptor(VkCommandBuffer cmd, VkPipelineLayout layout,
+                           uint32_t set_index);
 #if USE_VULKAN_RAYTRACING
 bool vk_build_mesh_blas(vk_acceleration_structure_t *as,
                         const vk_buffer_t *vertices, uint32_t vertex_count,

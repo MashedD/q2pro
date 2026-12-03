@@ -156,6 +156,8 @@ begin rt_lighting
         "dynamic color bounce" vk_rt_bounce 0 1 0.05
     range --status "Colored edges on soft shadows of nearby dynamic lights" \
         "shadow fringes" vk_rt_shadow_fringe 0 1 0.05
+    range --status "Soft shadows of players, monsters and items under dynamic lights and sunlight" \
+        "model shadows" vk_rt_entity_shadows 0 1 0.05
     range --status "Animated rings of light around strong dynamic lights" \
         "dynamic light ripples" vk_rt_light_ripples 0 1 0.05
     range --status "Fade time in seconds for bright short-lived lights" \

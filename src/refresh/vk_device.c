@@ -770,6 +770,12 @@ bool vk_create_frame_resources(void)
                 .descriptorCount = 1,
                 .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
             },
+            {
+                .binding = 3,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
+                .descriptorCount = 1,
+                .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+            },
         };
         VkDescriptorSetLayoutCreateInfo rt_layout_info = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -789,7 +795,7 @@ bool vk_create_frame_resources(void)
 
     const uint32_t texture_descriptor_count =
         MAX_RIMAGES * 2 + VK_MAX_CUBEMAPS * 6 + 17;
-    VkDescriptorPoolSize pool_sizes[3] = { {
+    VkDescriptorPoolSize pool_sizes[4] = { {
         .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         .descriptorCount = texture_descriptor_count,
     } };
@@ -802,6 +808,10 @@ bool vk_create_frame_resources(void)
         };
         pool_sizes[pool_size_count++] = (VkDescriptorPoolSize) {
             .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            .descriptorCount = 1,
+        };
+        pool_sizes[pool_size_count++] = (VkDescriptorPoolSize) {
+            .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
             .descriptorCount = 1,
         };
         pool_sizes[0].descriptorCount++;
@@ -856,6 +866,11 @@ bool vk_create_frame_resources(void)
             Com_WPrintf("Couldn't allocate Vulkan ray-query descriptor set; disabling ray tracing\n");
             vk.raytracing_active = false;
             Q_strlcpy(vk.raytracing_reason, "descriptor allocation failed",
+                      sizeof(vk.raytracing_reason));
+        } else if (!vk_create_rt_capsule_buffer()) {
+            Com_WPrintf("Couldn't create Vulkan ray-query capsule buffer; disabling ray tracing\n");
+            vk.raytracing_active = false;
+            Q_strlcpy(vk.raytracing_reason, "capsule buffer creation failed",
                       sizeof(vk.raytracing_reason));
         }
     }

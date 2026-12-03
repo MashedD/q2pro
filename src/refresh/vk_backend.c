@@ -78,6 +78,7 @@ cvar_t *vk_rt_dust_lighting;
 cvar_t *vk_rt_emissive_motes;
 cvar_t *vk_rt_afterglow;
 cvar_t *vk_rt_sunlight;
+cvar_t *vk_rt_entity_shadows;
 cvar_t *vk_rt_emissive_halo;
 cvar_t *vk_rt_emissive_flicker;
 cvar_t *vk_rt_reflections;
@@ -2607,6 +2608,8 @@ bool VKR_Init(bool total)
     vk_rt_landing_dust = Cvar_Get("vk_rt_landing_dust", "0.7", CVAR_ARCHIVE);
     vk_rt_energy_collapse = Cvar_Get("vk_rt_energy_collapse", "0.8",
                                      CVAR_ARCHIVE);
+    vk_rt_entity_shadows = Cvar_Get("vk_rt_entity_shadows", "0",
+                                    CVAR_ARCHIVE);
     vk_rt_debug = Cvar_Get("vk_rt_debug", "0", 0);
 #if USE_DEBUG
     vk_showstats = Cvar_Get("gl_showstats", "0", 0);
@@ -2850,6 +2853,7 @@ void VKR_Shutdown(bool total)
         vk.DestroyRenderPass(vk.device, vk.rt_ao_render_pass, NULL);
         vk.rt_ao_render_pass = VK_NULL_HANDLE;
     }
+    vk_destroy_rt_capsule_buffer();
 #endif
 
     if (vk.sampler) {
@@ -3033,6 +3037,9 @@ void VKR_RenderFrame(const refdef_t *fd)
     fd = &vk.fd;
 
     vk_rebuild_world_lighting();
+#if USE_VULKAN_RAYTRACING
+    vk_update_rt_capsules(fd);
+#endif
     vk_setup_world_frustum(fd);
     vk_update_world_view(fd);
     vk_set_3d_viewport(fd);
