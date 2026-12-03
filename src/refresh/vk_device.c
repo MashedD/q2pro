@@ -163,6 +163,7 @@ static bool vk_load_device(void)
     LOAD(UnmapMemory);
     LOAD(CmdCopyBuffer);
     LOAD(CmdCopyBufferToImage);
+    LOAD(CmdCopyImage);
     LOAD(CmdCopyImageToBuffer);
     LOAD(CreateSemaphore);
     LOAD(DestroySemaphore);
@@ -1119,6 +1120,10 @@ void vk_destroy_swapchain(void)
         vk.DestroyPipeline(vk.device, vk.heathaze_pipeline, NULL);
         vk.heathaze_pipeline = VK_NULL_HANDLE;
     }
+    if (vk.refraction_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.refraction_pipeline, NULL);
+        vk.refraction_pipeline = VK_NULL_HANDLE;
+    }
 
     if (vk.bloom_downscale_pipeline) {
         vk.DestroyPipeline(vk.device, vk.bloom_downscale_pipeline, NULL);
@@ -1378,12 +1383,14 @@ void vk_destroy_swapchain(void)
     vk_destroy_texture_resource(&vk.bloom_texture);
     vk_destroy_texture_resource(&vk.ssr_texture);
     vk_destroy_texture_resource(&vk.ssr_resolve_texture);
+    vk_destroy_texture_resource(&vk.refraction_texture);
     vk_destroy_texture_resource(&vk.blur_texture);
     vk.scene_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.bloom_source_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.bloom_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.blur_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.ssr_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    vk.refraction_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.ssr_resolve_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.ssr_ready = false;
@@ -1445,6 +1452,11 @@ void vk_destroy_swapchain(void)
     if (vk.bloom_render_pass) {
         vk.DestroyRenderPass(vk.device, vk.bloom_render_pass, NULL);
         vk.bloom_render_pass = VK_NULL_HANDLE;
+    }
+
+    if (vk.resume_render_pass) {
+        vk.DestroyRenderPass(vk.device, vk.resume_render_pass, NULL);
+        vk.resume_render_pass = VK_NULL_HANDLE;
     }
 
     if (vk.swapchain_views) {
@@ -1798,10 +1810,13 @@ static bool vk_create_scene_target(void)
     };
 
     for (size_t i = 0; i < q_countof(targets); i++) {
+        // refraction copies the scene halfway (vk_capture_refraction)
+        VkImageUsageFlags usage = targets[i].texture == &vk.scene_texture ?
+            VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0;
         if (!vk_create_color_target(targets[i].texture,
                                     targets[i].width,
                                     targets[i].height,
-                                    vk.swapchain_format, 0))
+                                    vk.swapchain_format, usage))
             return false;
 
         vk_update_texture_descriptor_with_sampler(targets[i].texture,
@@ -2200,6 +2215,7 @@ bool vk_create_swapchain(int width, int height)
         !vk_create_world_pipeline(&vk.world_pipeline, VK_TRUE, VK_TRUE, VK_FALSE, VK_FALSE, VK_FALSE, VK_FALSE, VK_TRUE, VK_TRUE) ||
         !vk_create_world_pipeline(&vk.world_alpha_pipeline, VK_TRUE, VK_TRUE, VK_FALSE, VK_TRUE, VK_FALSE, VK_FALSE, VK_TRUE, VK_TRUE) ||
         !vk_create_world_pipeline(&vk.world_blend_pipeline, VK_TRUE, VK_FALSE, VK_TRUE, VK_FALSE, VK_FALSE, VK_FALSE, VK_TRUE, VK_TRUE) ||
+        !vk_create_refraction_pipeline(&vk.refraction_pipeline) ||
         !vk_create_world_pipeline(&vk.world_glow_pipeline, VK_TRUE, VK_FALSE, VK_TRUE, VK_FALSE, VK_TRUE, VK_TRUE, VK_FALSE, VK_TRUE) ||
         !vk_create_pixel_world_pipeline(&vk.pixel_world_pipeline, VK_FALSE, VK_FALSE, VK_FALSE, VK_FALSE) ||
         !vk_create_pixel_world_pipeline(&vk.pixel_world_alpha_pipeline, VK_TRUE, VK_FALSE, VK_FALSE, VK_FALSE) ||

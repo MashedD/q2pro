@@ -80,6 +80,14 @@ typedef struct {
     float uv[4];
 } vk_draw_push_t;
 
+// vk_refraction.vert/frag: glass and translucent water drawn from a copy of
+// the opaque scene, before the faces themselves are blended over it
+typedef struct {
+    mat4_t mvp;
+    float params[4];    // time, strength, dispersion, liquid
+    float screen[4];    // 1 / width, 1 / height
+} vk_refraction_push_t;
+
 typedef struct {
     VkImage image;
     VkDeviceMemory memory;
@@ -589,6 +597,7 @@ typedef struct {
     PFN_vkUnmapMemory UnmapMemory;
     PFN_vkCmdCopyBuffer CmdCopyBuffer;
     PFN_vkCmdCopyBufferToImage CmdCopyBufferToImage;
+    PFN_vkCmdCopyImage CmdCopyImage;
     PFN_vkCmdCopyImageToBuffer CmdCopyImageToBuffer;
     PFN_vkCreateSemaphore CreateSemaphore;
     PFN_vkDestroySemaphore DestroySemaphore;
@@ -657,6 +666,7 @@ typedef struct {
     VkPipeline scene_pipeline;
     VkPipeline waterwarp_pipeline;
     VkPipeline heathaze_pipeline;
+    VkPipeline refraction_pipeline;
     VkPipeline bloom_downscale_pipeline;
     VkPipeline bloom_blur_pipeline;
     VkPipeline bloom_add_pipeline;
@@ -706,6 +716,9 @@ typedef struct {
     VkSwapchainKHR swapchain;
     VkRenderPass render_pass;
     VkRenderPass bloom_render_pass;
+    // vk.render_pass, but keeping what is already drawn, to resume the
+    // scene after it was copied for refraction
+    VkRenderPass resume_render_pass;
     VkFormat swapchain_format;
     VkFormat depth_format;
     VkSampleCountFlagBits sample_count;
@@ -738,6 +751,7 @@ typedef struct {
     VkImageLayout depth_layout;
     VkImageLayout ssr_layout;
     VkImageLayout ssr_resolve_layout;
+    VkImageLayout refraction_layout;
     VkCommandBuffer *command_buffers;
     uint32_t swapchain_image_count;
     unsigned swapchain_retry_time;
@@ -766,6 +780,7 @@ typedef struct {
     bool frame_bloom;
     bool frame_waterwarp;
     bool frame_heathaze;
+    bool frame_refraction;
     bool frame_ssr;
     bool ssr_ready;
     float scale;
@@ -781,6 +796,7 @@ typedef struct {
     vk_texture_t blur_texture;
     vk_texture_t ssr_texture;
     vk_texture_t ssr_resolve_texture;
+    vk_texture_t refraction_texture;
     vk_texture_t particle_texture;
     vk_texture_t beam_texture;
     vk_texture_t shockwave_texture;
@@ -909,6 +925,7 @@ extern cvar_t *vk_picmip;
 extern cvar_t *vk_pixel_lightmaps;
 extern cvar_t *vk_present_mode;
 extern cvar_t *vk_raytracing;
+extern cvar_t *vk_refraction;
 extern cvar_t *vk_round_down;
 extern cvar_t *vk_rt_afterglow;
 extern cvar_t *vk_rt_ao;
@@ -1126,6 +1143,7 @@ bool vk_create_world_pipeline(VkPipeline *pipeline, bool depth_test,
                               bool depth_write, bool blend, bool alpha_test,
                               bool additive, bool glowmap, bool smooth_dlights,
                               bool color_write);
+bool vk_create_refraction_pipeline(VkPipeline *pipeline);
 bool vk_validate_pixel_lightmap_shaders(void);
 
 // vk_postprocess.c
@@ -1135,6 +1153,8 @@ bool vk_bloom_supported(void);
 bool vk_ssr_enabled_for_frame(void);
 bool vk_waterwarp_enabled_for_frame(void);
 bool vk_heathaze_enabled_for_frame(void);
+bool vk_refraction_enabled_for_frame(void);
+void vk_capture_refraction(const refdef_t *fd);
 float vk_bloom_blur_sigma(void);
 uint32_t vk_bloom_downsample_value(void);
 void vk_composite_scene_texture(void);
@@ -1230,6 +1250,8 @@ void vk_draw_world_mesh(const mat4_t mvp, bool marked_only, VkPipeline pipeline,
                         vk_world_pass_t pass, float entity_alpha,
                         const refdef_t *fd, const entity_t *ent,
                         const vec3_t axis[3]);
+bool vk_world_has_refraction_faces(const refdef_t *fd);
+void vk_draw_world_refraction(const mat4_t mvp, const refdef_t *fd);
 void vk_draw_world_outlines(const mat4_t mvp, bool marked_only,
                             vk_world_pass_t pass, const refdef_t *fd,
                             const entity_t *ent);

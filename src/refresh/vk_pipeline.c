@@ -118,6 +118,22 @@ bool vk_create_render_pass(void)
     if (result != VK_SUCCESS)
         return vk_fail_result("vkCreateRenderPass", result);
 
+    // Refraction ends the scene pass to copy it, then goes on drawing into
+    // the same framebuffer. Only the load operations differ, so the pass is
+    // compatible with every pipeline made for vk.render_pass. Multisampled
+    // attachments are not stored, so refraction is off with MSAA.
+    if (!multisampled) {
+        for (uint32_t i = 0; i < attachment_count; i++) {
+            attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            // stencil shadows are drawn before refraction, and not stored
+            attachments[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        }
+        result = vk.CreateRenderPass(vk.device, &create_info, NULL,
+                                     &vk.resume_render_pass);
+        if (result != VK_SUCCESS)
+            return vk_fail_result("vkCreateRenderPass", result);
+    }
+
     VkAttachmentDescription bloom_attachment = {
         .format = vk.swapchain_format,
         .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -801,47 +817,15 @@ bool vk_create_puddle_pipeline(VkPipeline *pipeline)
                                          sizeof(vk_puddle_frag_spv), true);
 }
 
-bool vk_create_world_pipeline(VkPipeline *pipeline, bool depth_test,
-                                     bool depth_write, bool blend,
-                                     bool alpha_test, bool additive,
-                                     bool glowmap, bool smooth_dlights,
-                                     bool color_write)
+// Builds a pipeline for the world vertex layout (vk_vertex_t) from the given
+// shaders, which it destroys.
+static bool vk_create_world_pipeline_modules(VkPipeline *pipeline,
+                                             VkShaderModule vert,
+                                             VkShaderModule frag,
+                                             bool depth_test, bool depth_write,
+                                             bool blend, bool additive,
+                                             bool color_write)
 {
-    VkShaderModule vert = (smooth_dlights || glowmap) ?
-        vk_create_shader_module(vk_world_lit_vert_spv,
-                                sizeof(vk_world_lit_vert_spv)) :
-        vk_create_shader_module(vk_world_vert_spv,
-                                sizeof(vk_world_vert_spv));
-    if (!vert)
-        return false;
-
-    VkShaderModule frag;
-    if (smooth_dlights && alpha_test) {
-        frag = vk_create_shader_module(vk_world_lit_alpha_frag_spv,
-                                       sizeof(vk_world_lit_alpha_frag_spv));
-#if USE_VULKAN_RAYTRACING
-    } else if (smooth_dlights && vk.raytracing_active) {
-        frag = vk_create_shader_module(vk_world_lit_rt_frag_spv,
-                                       sizeof(vk_world_lit_rt_frag_spv));
-#endif
-    } else if (smooth_dlights) {
-        frag = vk_create_shader_module(vk_world_lit_frag_spv,
-                                       sizeof(vk_world_lit_frag_spv));
-    } else if (glowmap) {
-        frag = vk_create_shader_module(vk_world_glow_frag_spv,
-                                       sizeof(vk_world_glow_frag_spv));
-    } else if (alpha_test) {
-        frag = vk_create_shader_module(vk_world_alpha_frag_spv,
-                                       sizeof(vk_world_alpha_frag_spv));
-    } else {
-        frag = vk_create_shader_module(vk_world_frag_spv,
-                                       sizeof(vk_world_frag_spv));
-    }
-    if (!frag) {
-        vk.DestroyShaderModule(vk.device, vert, NULL);
-        return false;
-    }
-
     VkPipelineShaderStageCreateInfo stages[] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -988,6 +972,71 @@ bool vk_create_world_pipeline(VkPipeline *pipeline, bool depth_test,
         return vk_fail_result("vkCreateGraphicsPipelines", result);
 
     return true;
+}
+
+bool vk_create_world_pipeline(VkPipeline *pipeline, bool depth_test,
+                                     bool depth_write, bool blend,
+                                     bool alpha_test, bool additive,
+                                     bool glowmap, bool smooth_dlights,
+                                     bool color_write)
+{
+    VkShaderModule vert = (smooth_dlights || glowmap) ?
+        vk_create_shader_module(vk_world_lit_vert_spv,
+                                sizeof(vk_world_lit_vert_spv)) :
+        vk_create_shader_module(vk_world_vert_spv,
+                                sizeof(vk_world_vert_spv));
+    if (!vert)
+        return false;
+
+    VkShaderModule frag;
+    if (smooth_dlights && alpha_test) {
+        frag = vk_create_shader_module(vk_world_lit_alpha_frag_spv,
+                                       sizeof(vk_world_lit_alpha_frag_spv));
+#if USE_VULKAN_RAYTRACING
+    } else if (smooth_dlights && vk.raytracing_active) {
+        frag = vk_create_shader_module(vk_world_lit_rt_frag_spv,
+                                       sizeof(vk_world_lit_rt_frag_spv));
+#endif
+    } else if (smooth_dlights) {
+        frag = vk_create_shader_module(vk_world_lit_frag_spv,
+                                       sizeof(vk_world_lit_frag_spv));
+    } else if (glowmap) {
+        frag = vk_create_shader_module(vk_world_glow_frag_spv,
+                                       sizeof(vk_world_glow_frag_spv));
+    } else if (alpha_test) {
+        frag = vk_create_shader_module(vk_world_alpha_frag_spv,
+                                       sizeof(vk_world_alpha_frag_spv));
+    } else {
+        frag = vk_create_shader_module(vk_world_frag_spv,
+                                       sizeof(vk_world_frag_spv));
+    }
+    if (!frag) {
+        vk.DestroyShaderModule(vk.device, vert, NULL);
+        return false;
+    }
+
+    return vk_create_world_pipeline_modules(pipeline, vert, frag, depth_test,
+                                            depth_write, blend, additive,
+                                            color_write);
+}
+
+bool vk_create_refraction_pipeline(VkPipeline *pipeline)
+{
+    VkShaderModule vert = vk_create_shader_module(vk_refraction_vert_spv,
+                                                  sizeof(vk_refraction_vert_spv));
+    if (!vert)
+        return false;
+    VkShaderModule frag = vk_create_shader_module(vk_refraction_frag_spv,
+                                                  sizeof(vk_refraction_frag_spv));
+    if (!frag) {
+        vk.DestroyShaderModule(vk.device, vert, NULL);
+        return false;
+    }
+
+    // Opaque, depth tested and not written: the glass is blended over the
+    // refracted view afterwards and writes nothing to the bloom target.
+    return vk_create_world_pipeline_modules(pipeline, vert, frag, true, false,
+                                            false, false, true);
 }
 
 bool vk_create_pixel_world_pipeline(VkPipeline *pipeline, bool alpha_test,

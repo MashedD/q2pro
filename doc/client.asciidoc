@@ -995,6 +995,17 @@ vk_bloom_downsample::
     blurred, from 1 to 16. Larger values are faster and give a wider, softer
     glow. Default value is 4.
 
+vk_refraction::
+    Makes glass and translucent water bend what is seen through them, from
+    0 to 2. Water ripples, while glass bends the view in a still, uneven
+    pattern that follows its texture. Red, green and blue are bent by
+    slightly different amounts, which gives edges seen through them colored
+    fringes. The view behind is a copy of what is already drawn, so things
+    in front of the surface can be pulled into it near their edges. Only
+    the world's own glass and water bend the view, not those of doors and
+    other moving parts. Needs MSAA off ("gl_multisamples 0"). Default value
+    is 0 (disabled).
+
 vk_perf_stats::
     1 prints a line per second with the present mode, frames in flight and
     the number of draws, batches and binds per category. 2 instead prints
