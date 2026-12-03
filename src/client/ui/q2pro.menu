@@ -344,6 +344,8 @@ begin effects
         "heat haze" gl_heathaze 0 1 0.1
     range --status "Glass and clear water bend what is behind them, with colored fringes. Vulkan, needs MSAA off" \
         "glass and water refraction" vk_refraction 0 2 0.25
+    range --status "Short shadows where models stand on the floor and in corners. Shaders backend or Vulkan without MSAA" \
+        "contact shadows" gl_contact_shadows 0 1 0.1
     toggle --status "Show the explosion model for grenades. Off keeps only particles" \
         "grenade explosions" cl_disable_explosions ~0
     toggle --status "Show the explosion model for rockets. Off keeps only particles" \

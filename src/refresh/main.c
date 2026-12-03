@@ -63,6 +63,7 @@ cvar_t *gl_md5_distance;
 #endif
 cvar_t *gl_damageblend_frac;
 cvar_t *gl_waterwarp;
+cvar_t *gl_contact_shadows;
 cvar_t *gl_fog;
 cvar_t *gl_bloom;
 cvar_t *gl_bloom_lamps;
@@ -752,7 +753,38 @@ typedef enum {
     PP_WATERWARP = BIT(0),
     PP_BLOOM     = BIT(1),
     PP_HEATHAZE  = BIT(2),
+    PP_CONTACT   = BIT(3),
 } pp_flags_t;
+
+// Darkens the view on screen where contact shadows fall, from the depth
+// buffer of the scene (GLS_CONTACT_SHADOW in shader.c).
+static void GL_DrawContactShadows(void)
+{
+    float znear = gl_znear->value;
+    float zfar = gl_static.world.size * 2;
+    const GLfloat *view = glr.viewmatrix;
+
+    GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_DEPTH);
+
+    // the projection of GL_Frustum(), and world axes in view space
+    Vector4Set(gls.u_block.fog_color,
+               1.0f / tanf(glr.fd.fov_x * (M_PIf / 360)),
+               1.0f / tanf(glr.fd.fov_y * (M_PIf / 360)),
+               -(zfar + znear) / (zfar - znear),
+               -2 * zfar * znear / (zfar - znear));
+    Vector4Set(gls.u_block.heightfog_start, view[8], view[9], view[10],
+               Cvar_ClampValue(gl_contact_shadows, 0, 1));
+    Vector4Set(gls.u_block.heightfog_end, view[0], view[1], view[2], 40);
+    Vector4Set(gls.u_block.vieworg, view[4], view[5], view[6], 0);
+    gls.u_block.w_amp[0] = 1.0f / glr.fd.width;
+    gls.u_block.w_amp[1] = 1.0f / glr.fd.height;
+
+    GL_PostProcess(GLS_CONTACT_SHADOW | GLS_BLEND_BLEND,
+                   glr.fd.x, glr.fd.y, glr.fd.width, glr.fd.height);
+
+    // put back the uniforms that 2D drawing expects
+    GL_Setup2D();
+}
 
 static haze_source_t gl_haze_sources[HAZE_MAX_SOURCES];
 static int gl_haze_count;
@@ -838,17 +870,23 @@ static pp_flags_t GL_BindFramebuffer(void)
     if (gl_haze_count)
         flags |= PP_HEATHAZE;
 
+    // the warp moves the view, but not the shadows put over it
+    if (!(glr.fd.rdflags & RDF_NOWORLDMODEL) && gl_contact_shadows->value > 0 &&
+        !(flags & PP_WATERWARP))
+        flags |= PP_CONTACT;
+
     if (flags)
         resized = glr.fd.width != glr.framebuffer_width || glr.fd.height != glr.framebuffer_height;
 
     if (resized || gl_waterwarp->modified || gl_bloom->modified ||
-        gl_heathaze->modified) {
+        gl_heathaze->modified || gl_contact_shadows->modified) {
         glr.framebuffer_ok     = GL_InitFramebuffers();
         glr.framebuffer_width  = glr.fd.width;
         glr.framebuffer_height = glr.fd.height;
         gl_waterwarp->modified = false;
         gl_bloom->modified     = false;
         gl_heathaze->modified  = false;
+        gl_contact_shadows->modified = false;
         if (gl_bloom->integer)
             gl_backend->update_blur();
     }
@@ -952,13 +990,16 @@ void R_RenderFrame(const refdef_t *fd)
     } else if (pp_flags & PP_WATERWARP) {
         GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_SCENE);
         GL_PostProcess(GLS_WARP_ENABLE, glr.fd.x, glr.fd.y, glr.fd.width, glr.fd.height);
-    } else if (pp_flags & PP_HEATHAZE) {
+    } else if (pp_flags & (PP_HEATHAZE | PP_CONTACT)) {
         GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_SCENE);
         GL_PostProcess(GLS_DEFAULT, glr.fd.x, glr.fd.y, glr.fd.width, glr.fd.height);
     }
 
     if ((pp_flags & PP_HEATHAZE) && !gl_showbloom->integer)
         GL_DrawHeatHaze(pp_flags & PP_BLOOM);
+
+    if ((pp_flags & PP_CONTACT) && !gl_showbloom->integer)
+        GL_DrawContactShadows();
 
     if (gl_polyblend->integer)
         GL_Blend();
@@ -1199,6 +1240,7 @@ static void GL_Register(void)
 #endif
     gl_damageblend_frac = Cvar_Get("gl_damageblend_frac", "0.2", 0);
     gl_waterwarp = Cvar_Get("gl_waterwarp", "0", 0);
+    gl_contact_shadows = Cvar_Get("gl_contact_shadows", "0", CVAR_ARCHIVE);
     R_InitHeatHaze();
     gl_fog = Cvar_Get("gl_fog", "1", 0);
     gl_bloom = Cvar_Get("gl_bloom", "0", CVAR_ARCHIVE);

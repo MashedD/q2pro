@@ -366,6 +366,15 @@ typedef struct {
     float view_up[4];
 } vk_ssr_push_t;
 
+// vk_contact.frag, with the SSR pipeline layout
+typedef struct {
+    float projection[4];
+    float up[4];        // world up in view space, strength
+    float axis_x[4];    // world x in view space, length of the rays
+    float axis_y[4];    // world y in view space
+    float viewport[4];  // the view in scene texture coordinates
+} vk_contact_push_t;
+
 typedef struct {
     mat4_t mvp;
     float color[4];
@@ -667,6 +676,7 @@ typedef struct {
     VkPipeline waterwarp_pipeline;
     VkPipeline heathaze_pipeline;
     VkPipeline refraction_pipeline;
+    VkPipeline contact_pipeline;
     VkPipeline bloom_downscale_pipeline;
     VkPipeline bloom_blur_pipeline;
     VkPipeline bloom_add_pipeline;
@@ -739,6 +749,7 @@ typedef struct {
     VkPresentModeKHR present_mode;
     VkFence *image_fences;
     VkFramebuffer scene_framebuffer;
+    VkFramebuffer contact_framebuffer;
     VkFramebuffer bloom_framebuffer;
     VkFramebuffer blur_framebuffer;
     VkFramebuffer ssr_framebuffer;
@@ -752,6 +763,7 @@ typedef struct {
     VkImageLayout ssr_layout;
     VkImageLayout ssr_resolve_layout;
     VkImageLayout refraction_layout;
+    VkImageLayout contact_layout;
     VkCommandBuffer *command_buffers;
     uint32_t swapchain_image_count;
     unsigned swapchain_retry_time;
@@ -781,6 +793,7 @@ typedef struct {
     bool frame_waterwarp;
     bool frame_heathaze;
     bool frame_refraction;
+    bool frame_contact;
     bool frame_ssr;
     bool ssr_ready;
     float scale;
@@ -797,6 +810,7 @@ typedef struct {
     vk_texture_t ssr_texture;
     vk_texture_t ssr_resolve_texture;
     vk_texture_t refraction_texture;
+    vk_texture_t contact_texture;
     vk_texture_t particle_texture;
     vk_texture_t beam_texture;
     vk_texture_t shockwave_texture;
@@ -926,6 +940,7 @@ extern cvar_t *vk_pixel_lightmaps;
 extern cvar_t *vk_present_mode;
 extern cvar_t *vk_raytracing;
 extern cvar_t *vk_refraction;
+extern cvar_t *vk_contact_shadows;
 extern cvar_t *vk_round_down;
 extern cvar_t *vk_rt_afterglow;
 extern cvar_t *vk_rt_ao;
@@ -1154,6 +1169,7 @@ bool vk_ssr_enabled_for_frame(void);
 bool vk_waterwarp_enabled_for_frame(void);
 bool vk_heathaze_enabled_for_frame(void);
 bool vk_refraction_enabled_for_frame(void);
+bool vk_contact_enabled_for_frame(void);
 void vk_capture_refraction(const refdef_t *fd);
 float vk_bloom_blur_sigma(void);
 uint32_t vk_bloom_downsample_value(void);

@@ -8,6 +8,9 @@ All notable changes to this fork are documented here. The format follows
 
 ### Added
 
+- `gl_contact_shadows` darkens the floor where models stand on it, under
+  ledges and in corners, from the depth buffer, in both the OpenGL (GLSL)
+  and Vulkan renderers. The effects menu has a "contact shadows" entry.
 - `vk_refraction` makes glass and translucent water bend what is seen
   through them, with colored fringes, in the Vulkan renderer. The effects
   menu has a "glass and water refraction" entry.

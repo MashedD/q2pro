@@ -504,20 +504,12 @@ bool vk_create_texture_pipeline(void)
                                           false);
 }
 
-bool vk_create_ssr_pipeline(void)
+// A full-screen pass for the post-process render pass, with the SSR layout:
+// screen-space reflections and contact shadows. Destroys frag, not vert.
+static bool vk_create_screen_pipeline(VkPipeline *pipeline, VkShaderModule vert,
+                                      VkShaderModule frag, uint32_t width,
+                                      uint32_t height)
 {
-    if (!vk.ssr_pipeline_layout)
-        return true;
-
-    VkShaderModule vert = vk_create_shader_module(vk_ssr_vert_spv,
-                                                   sizeof(vk_ssr_vert_spv));
-    VkShaderModule frag = vk_create_shader_module(vk_ssr_frag_spv,
-                                                   sizeof(vk_ssr_frag_spv));
-    if (!vert || !frag) {
-        if (vert) vk.DestroyShaderModule(vk.device, vert, NULL);
-        if (frag) vk.DestroyShaderModule(vk.device, frag, NULL);
-        return false;
-    }
     VkPipelineShaderStageCreateInfo stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
           .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vert, .pName = "main" },
@@ -531,11 +523,9 @@ bool vk_create_ssr_pipeline(void)
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
         .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
     };
-    VkViewport viewport = { .width = max(vk.swapchain_extent.width / 2, 1),
-                            .height = max(vk.swapchain_extent.height / 2, 1),
+    VkViewport viewport = { .width = max(width, 1), .height = max(height, 1),
                             .maxDepth = 1.0f };
-    VkRect2D scissor = { .extent = { max(vk.swapchain_extent.width / 2, 1),
-                                     max(vk.swapchain_extent.height / 2, 1) } };
+    VkRect2D scissor = { .extent = { max(width, 1), max(height, 1) } };
     VkPipelineViewportStateCreateInfo viewport_state = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .viewportCount = 1, .pViewports = &viewport,
@@ -573,29 +563,45 @@ bool vk_create_ssr_pipeline(void)
         .renderPass = vk.bloom_render_pass,
     };
     VkResult result = vk.CreateGraphicsPipelines(vk.device, VK_NULL_HANDLE, 1,
-                                                  &info, NULL, &vk.ssr_pipeline);
+                                                  &info, NULL, pipeline);
     vk.DestroyShaderModule(vk.device, frag, NULL);
-    if (result != VK_SUCCESS) {
-        vk.DestroyShaderModule(vk.device, vert, NULL);
-        return false;
-    }
-
-    frag = vk_create_shader_module(vk_ssr_resolve_frag_spv,
-                                   sizeof(vk_ssr_resolve_frag_spv));
-    if (!frag) {
-        vk.DestroyShaderModule(vk.device, vert, NULL);
-        return false;
-    }
-    stages[1].module = frag;
-    viewport.width = vk.swapchain_extent.width;
-    viewport.height = vk.swapchain_extent.height;
-    scissor.extent = vk.swapchain_extent;
-    result = vk.CreateGraphicsPipelines(vk.device, VK_NULL_HANDLE, 1,
-                                         &info, NULL,
-                                         &vk.ssr_resolve_pipeline);
-    vk.DestroyShaderModule(vk.device, frag, NULL);
-    vk.DestroyShaderModule(vk.device, vert, NULL);
     return result == VK_SUCCESS;
+}
+
+bool vk_create_ssr_pipeline(void)
+{
+    if (!vk.ssr_pipeline_layout)
+        return true;
+
+    VkShaderModule vert = vk_create_shader_module(vk_ssr_vert_spv,
+                                                   sizeof(vk_ssr_vert_spv));
+    if (!vert)
+        return false;
+
+    struct {
+        VkPipeline *pipeline;
+        const uint32_t *spv;
+        size_t size;
+        uint32_t width, height;
+    } passes[] = {
+        { &vk.ssr_pipeline, vk_ssr_frag_spv, sizeof(vk_ssr_frag_spv),
+          vk.swapchain_extent.width / 2, vk.swapchain_extent.height / 2 },
+        { &vk.ssr_resolve_pipeline, vk_ssr_resolve_frag_spv,
+          sizeof(vk_ssr_resolve_frag_spv),
+          vk.swapchain_extent.width, vk.swapchain_extent.height },
+        { &vk.contact_pipeline, vk_contact_frag_spv, sizeof(vk_contact_frag_spv),
+          vk.swapchain_extent.width / 2, vk.swapchain_extent.height / 2 },
+    };
+    bool ok = true;
+    for (size_t i = 0; i < q_countof(passes) && ok; i++) {
+        VkShaderModule frag = vk_create_shader_module(passes[i].spv,
+                                                       passes[i].size);
+        ok = frag && vk_create_screen_pipeline(passes[i].pipeline, vert, frag,
+                                               passes[i].width,
+                                               passes[i].height);
+    }
+    vk.DestroyShaderModule(vk.device, vert, NULL);
+    return ok;
 }
 
 // growth: also feed vk_vertex_t.normal as location 2 and the snow craters of
