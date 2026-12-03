@@ -8,6 +8,9 @@ All notable changes to this fork are documented here. The format follows
 
 ### Added
 
+- `vk_refraction` makes glass and translucent water bend what is seen
+  through them, with colored fringes, in the Vulkan renderer. The effects
+  menu has a "glass and water refraction" entry.
 - `gl_heathaze` makes the air shimmer above lava, behind rockets and around
   explosions, in both the OpenGL (GLSL) and Vulkan renderers. The effects
   menu has a "heat haze" entry.

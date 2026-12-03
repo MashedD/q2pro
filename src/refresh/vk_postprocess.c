@@ -86,6 +86,99 @@ bool vk_heathaze_enabled_for_frame(void)
         vk.scene_texture.descriptor_set;
 }
 
+// The copy of the scene that refraction reads, made the first time it is
+// needed, so that it takes no memory while refraction is off.
+static bool vk_create_refraction_target(void)
+{
+    static bool warned;
+
+    if (vk.refraction_texture.image)
+        return true;
+    if (warned)
+        return false;
+
+    if (!vk_create_color_target(&vk.refraction_texture,
+                                vk.scene_texture.width,
+                                vk.scene_texture.height, vk.swapchain_format,
+                                VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+        Com_WPrintf("Vulkan refraction is off: %s\n", Com_GetLastError());
+        warned = true;
+        return false;
+    }
+    vk_update_texture_descriptor_with_sampler(&vk.refraction_texture,
+                                              vk.postprocess_sampler);
+    vk.refraction_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    return true;
+}
+
+// Refraction ends the scene pass halfway, which loses multisampled
+// attachments, so it needs MSAA off.
+bool vk_refraction_enabled_for_frame(void)
+{
+    return vk_refraction && vk_refraction->value > 0.0f && vk.fd_valid &&
+        !(vk.fd.rdflags & RDF_NOWORLDMODEL) &&
+        vk.sample_count == VK_SAMPLE_COUNT_1_BIT && vk.resume_render_pass &&
+        vk.refraction_pipeline && vk.scene_framebuffer &&
+        vk.scene_texture.image && vk_create_refraction_target();
+}
+
+// Copies the opaque scene to vk.refraction_texture for the glass and water
+// drawn after it, and resumes the scene pass where it stopped.
+void vk_capture_refraction(const refdef_t *fd)
+{
+    if (!vk.frame_refraction || !vk.render_pass_active)
+        return;
+
+    VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
+    vk.CmdEndRenderPass(cmd);
+    vk.render_pass_active = false;
+
+    vk_transition_scene(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        VK_ACCESS_TRANSFER_READ_BIT,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT);
+    vk_transition_color_target(cmd, &vk.refraction_texture,
+                               &vk.refraction_layout,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               VK_ACCESS_TRANSFER_WRITE_BIT,
+                               VK_PIPELINE_STAGE_TRANSFER_BIT);
+    VkImageCopy region = {
+        .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+        .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+        .extent = {
+            min(vk.scene_texture.width, vk.refraction_texture.width),
+            min(vk.scene_texture.height, vk.refraction_texture.height),
+            1,
+        },
+    };
+    vk.CmdCopyImage(cmd, vk.scene_texture.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    vk.refraction_texture.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vk_transition_color_target(cmd, &vk.refraction_texture,
+                               &vk.refraction_layout,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_scene(cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+
+    VkRenderPassBeginInfo render_pass_info = {
+        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+        .renderPass = vk.resume_render_pass,
+        .framebuffer = vk.scene_framebuffer,
+        .renderArea = {
+            .offset = { 0, 0 },
+            .extent = vk.swapchain_extent,
+        },
+    };
+    vk.CmdBeginRenderPass(cmd, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
+    vk.render_pass_active = true;
+    vk_reset_bind_cache();
+    vk_set_3d_viewport(fd);
+}
+
 bool vk_ssr_enabled_for_frame(void)
 {
 #if USE_VULKAN_RAYTRACING
@@ -432,7 +525,7 @@ static void vk_composite_ssr(void)
 void vk_finish_postprocess_scene(void)
 {
     if (!vk.frame_bloom && !vk.frame_waterwarp && !vk.frame_ssr &&
-        !vk.frame_heathaze)
+        !vk.frame_heathaze && !vk.frame_refraction)
         return;
 
     VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
@@ -586,6 +679,7 @@ void vk_finish_postprocess_scene(void)
     vk.frame_bloom = false;
     vk.frame_waterwarp = false;
     vk.frame_heathaze = false;
+    vk.frame_refraction = false;
     vk.frame_ssr = false;
 }
 

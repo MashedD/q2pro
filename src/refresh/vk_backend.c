@@ -79,6 +79,7 @@ cvar_t *vk_rt_emissive_motes;
 cvar_t *vk_rt_afterglow;
 cvar_t *vk_rt_sunlight;
 cvar_t *vk_rt_entity_shadows;
+cvar_t *vk_refraction;
 cvar_t *vk_rt_emissive_halo;
 cvar_t *vk_rt_emissive_flicker;
 cvar_t *vk_rt_reflections;
@@ -854,6 +855,12 @@ void vk_transition_color_target(VkCommandBuffer cmd, vk_texture_t *texture,
     } else if (*layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
         src_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         src_access = VK_ACCESS_SHADER_READ_BIT;
+    } else if (*layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+        src_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        src_access = 0;
+    } else if (*layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+        src_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        src_access = VK_ACCESS_TRANSFER_WRITE_BIT;
     } else {
         src_stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
         src_access = 0;
@@ -2546,6 +2553,7 @@ bool VKR_Init(bool total)
     vk_showtearing = Cvar_Get("gl_showtearing", "0", CVAR_CHEAT);
     vk_showbloom = Cvar_Get("gl_showbloom", "0", CVAR_CHEAT);
     vk_waterwarp = Cvar_Get("gl_waterwarp", "0", 0);
+    vk_refraction = Cvar_Get("vk_refraction", "0", CVAR_ARCHIVE);
     R_InitHeatHaze();
     vk_bloom_sigma = Cvar_Get("gl_bloom_sigma", "4", 0);
     vk_bloom_lamps = Cvar_Get("gl_bloom_lamps", "1", CVAR_ARCHIVE);
@@ -3068,6 +3076,17 @@ void VKR_RenderFrame(const refdef_t *fd)
     vk_draw_entities(fd, VK_ENTITY_OPAQUE);
     vk_draw_snow_cover(fd);
     vk_draw_entities(fd, VK_ENTITY_ALPHA_BACK);
+    // Refraction needs the scene drawn so far, before the glass and water
+    // that bend it. The copy breaks the scene pass, so it is skipped when
+    // none of them are in view.
+    if (vk.frame_refraction && drawworld && vk.world.mesh.index_count &&
+        vk_world_has_refraction_faces(fd)) {
+        mat4_t mvp;
+
+        vk_capture_refraction(fd);
+        vk_world_mvp(mvp, fd);
+        vk_draw_world_refraction(mvp, fd);
+    }
     vk_draw_entities(fd, VK_ENTITY_BMODEL_ALPHA);
     if (drawworld && vk.world.mesh.index_count) {
         mat4_t mvp;
@@ -3496,8 +3515,9 @@ void VKR_BeginFrame(void)
     vk.frame_waterwarp = vk_waterwarp_enabled_for_frame();
     vk.frame_heathaze = vk_heathaze_enabled_for_frame();
     vk.frame_ssr = vk_ssr_enabled_for_frame();
+    vk.frame_refraction = vk_refraction_enabled_for_frame();
     bool postprocess = vk.frame_bloom || vk.frame_waterwarp || vk.frame_ssr ||
-        vk.frame_heathaze;
+        vk.frame_heathaze || vk.frame_refraction;
 
     // The postprocess target is selected from the previous refdef before the
     // client submits this frame. Do not otherwise reuse that refdef: menu-only

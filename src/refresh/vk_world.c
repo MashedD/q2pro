@@ -662,6 +662,90 @@ static const image_t *vk_world_face_image(const mface_t *face,
     return tex ? tex->image : NULL;
 }
 
+// Glass and translucent water faces of the world that refraction draws.
+static bool vk_world_face_refracts(const vk_world_face_t *face,
+                                   const refdef_t *fd)
+{
+    if (!face->face || !face->face->texinfo || !face->face->plane ||
+        !face->index_count)
+        return false;
+    if (face->face->drawframe != vk.world.drawframe)
+        return false;
+    if (!(face->face->drawflags & SURF_TRANS_MASK) ||
+        (face->face->drawflags & (SURF_SKY | SURF_NODRAW)))
+        return false;
+    if (vk_world_face_backfacing(face->face, fd->vieworg))
+        return false;
+
+    const image_t *image = vk_world_face_image(face->face, fd, NULL);
+    return image && image->texnum < MAX_RIMAGES;
+}
+
+bool vk_world_has_refraction_faces(const refdef_t *fd)
+{
+    if (!vk.world.faces)
+        return false;
+
+    for (uint32_t i = 0; i < vk.world.face_count; i++) {
+        if (vk_world_face_refracts(&vk.world.faces[i], fd))
+            return true;
+    }
+
+    return false;
+}
+
+// Draws what is behind the visible glass and translucent water of the world
+// from vk.refraction_texture (vk_capture_refraction), before the alpha pass
+// blends the faces over it.
+void vk_draw_world_refraction(const mat4_t mvp, const refdef_t *fd)
+{
+    const vk_mesh_t *mesh = &vk.world.mesh;
+
+    if (!vk.render_pass_active || !vk.refraction_pipeline ||
+        !vk.refraction_texture.descriptor_set || !vk.world.faces ||
+        !mesh->vertices.buffer || !mesh->indices.buffer)
+        return;
+
+    VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
+    VkDeviceSize offset = 0;
+    vk_refraction_push_t push = {
+        .params = {
+            fd->time,
+            Cvar_ClampValue(vk_refraction, 0.0f, 2.0f),
+            0.6f,
+            0.0f,
+        },
+        .screen = {
+            1.0f / max((float)vk.refraction_texture.width, 1.0f),
+            1.0f / max((float)vk.refraction_texture.height, 1.0f),
+        },
+    };
+    memcpy(push.mvp, mvp, sizeof(push.mvp));
+
+    vk_bind_pipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                     vk.refraction_pipeline);
+    vk_bind_texture_descriptor(cmd, vk.refraction_texture.descriptor_set);
+    vk_bind_vertex_buffers(cmd, 0, 1, &mesh->vertices.buffer, &offset);
+    vk_bind_index_buffer(cmd, mesh->indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+
+    float pushed_liquid = -1.0f;
+    for (uint32_t i = 0; i < vk.world.face_count; i++) {
+        const vk_world_face_t *face = &vk.world.faces[i];
+        if (!vk_world_face_refracts(face, fd))
+            continue;
+
+        float liquid = (face->face->drawflags & SURF_WARP) ? 1.0f : 0.0f;
+        if (liquid != pushed_liquid) {
+            push.params[3] = liquid;
+            vk_push_constants(cmd, sizeof(push), &push);
+            pushed_liquid = liquid;
+        }
+        vk.CmdDrawIndexed(cmd, face->index_count, 1, face->first_index, 0, 0);
+        c.trisDrawn += face->index_count / 3;
+        vk_count_batch3d();
+    }
+}
+
 void vk_draw_world_outlines(const mat4_t mvp, bool marked_only,
                                    vk_world_pass_t pass, const refdef_t *fd,
                                    const entity_t *ent)

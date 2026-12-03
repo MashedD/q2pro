@@ -363,6 +363,7 @@ if vulkan.found()
   foreach shader : ['vk_rect.vert', 'vk_rect.frag', 'vk_vignette.vert',
                     'vk_tex.vert', 'vk_tex.frag',
                     'vk_waterwarp.frag', 'vk_heathaze.frag',
+                    'vk_refraction.vert', 'vk_refraction.frag',
                     'vk_bloom_downscale.frag', 'vk_bloom_blur.frag',
                     'vk_ssr.vert', 'vk_ssr.frag', 'vk_ssr_resolve.frag',
                     'vk_scene.frag',
