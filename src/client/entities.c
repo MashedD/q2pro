@@ -1540,6 +1540,10 @@ static void CL_AddPacketEntities(void)
         if (has_item_highlight || has_player_highlight)
             ent.flags |= renderfx & RF_GLOW;
 
+        // the renderers' heat haze (gl_heathaze) shimmers behind rockets
+        if ((effects & EF_ROCKET) && !(effects & EF_GIB))
+            ent.flags |= RF_HEAT_HAZE;
+
         // calculate angles
         if (effects & EF_ROTATE) {  // some bonus items auto-rotate
             ent.angles[0] = 0;

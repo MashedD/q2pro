@@ -10,6 +10,7 @@ the Free Software Foundation; either version 2 of the License, or
 // Vulkan post-processing: bloom, screen-space reflections, waterwarp and the scene composite.
 
 #include "vk_local.h"
+#include "heathaze.h"
 
 #if USE_VULKAN
 
@@ -72,6 +73,16 @@ bool vk_waterwarp_enabled_for_frame(void)
 {
     return vk_waterwarp && vk_waterwarp->integer > 0 && vk.fd_valid &&
         (vk.fd.rdflags & RDF_UNDERWATER) && vk.scene_framebuffer &&
+        vk.scene_texture.descriptor_set;
+}
+
+// Decided from the previous view, like waterwarp, before this frame's view
+// is known: the scene has to go to the scene target from the start.
+bool vk_heathaze_enabled_for_frame(void)
+{
+    return gl_heathaze && gl_heathaze->value > 0.0f && vk.fd_valid &&
+        !(vk.fd.rdflags & (RDF_NOWORLDMODEL | RDF_UNDERWATER)) &&
+        vk.heathaze_pipeline && vk.scene_framebuffer &&
         vk.scene_texture.descriptor_set;
 }
 
@@ -149,6 +160,81 @@ void vk_draw_refdef_texture(VkPipeline pipeline,
     }
 }
 
+typedef struct {
+    vk_draw_push_t draw;
+    float source[4];
+} vk_haze_push_t;
+
+typedef char vk_haze_push_size_check[
+    sizeof(vk_haze_push_t) <= sizeof(vk_world_pixel_push_t) ? 1 : -1];
+
+// Draws the view again over each heat haze source through vk_heathaze.frag,
+// on top of the view just put on screen and before bloom is added.
+static void vk_draw_heat_haze(void)
+{
+    haze_source_t sources[HAZE_MAX_SOURCES];
+    int count = R_GatherHeatHaze(&vk.fd, vk.world.cache, sources,
+                                 HAZE_MAX_SOURCES);
+    if (!count || !vk.render_pass_active)
+        return;
+
+    const vk_texture_t *texture = &vk.scene_texture;
+    float scale_x = texture->width / max((float)vk.swapchain_extent.width, 1.0f);
+    float scale_y = texture->height / max((float)vk.swapchain_extent.height, 1.0f);
+    float tex_w = max((float)texture->width, 1.0f);
+    float tex_h = max((float)texture->height, 1.0f);
+    // the view's corner and size in scene texture coordinates
+    float base_u = vk.fd.x * scale_x / tex_w;
+    float base_v = vk.fd.y * scale_y / tex_h;
+    float span_u = vk.fd.width * scale_x / tex_w;
+    float span_v = vk.fd.height * scale_y / tex_h;
+    VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
+
+    vk_bind_pipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.heathaze_pipeline);
+    vk_bind_texture_descriptor(cmd, texture->descriptor_set);
+
+    for (int i = 0; i < count; i++) {
+        const haze_source_t *src = &sources[i];
+        bool plume = src->kind == HAZE_PLUME;
+        // the rectangle on the view, top left origin; plumes rise
+        float u0 = Q_clipf(src->center[0] - src->radius[0], 0.0f, 1.0f);
+        float u1 = Q_clipf(src->center[0] + src->radius[0], 0.0f, 1.0f);
+        float v0 = Q_clipf(src->center[1] - src->radius[1] *
+                           (plume ? 2.2f : 1.0f), 0.0f, 1.0f);
+        float v1 = Q_clipf(src->center[1] + src->radius[1], 0.0f, 1.0f);
+        if (u1 <= u0 || v1 <= v0)
+            continue;
+
+        vk_haze_push_t push = {
+            .draw = {
+                .rect = {
+                    vk.fd.x + u0 * vk.fd.width,
+                    vk.fd.y + v0 * vk.fd.height,
+                    (u1 - u0) * vk.fd.width,
+                    (v1 - v0) * vk.fd.height,
+                },
+                .color = { vk.fd.time, src->strength, src->seed,
+                           plume ? 0.0f : 1.0f },
+                .screen = { vk.swapchain_extent.width,
+                            vk.swapchain_extent.height },
+                .uv = {
+                    base_u + u0 * span_u, base_v + v0 * span_v,
+                    base_u + u1 * span_u, base_v + v1 * span_v,
+                },
+            },
+            .source = {
+                base_u + src->center[0] * span_u,
+                base_v + src->center[1] * span_v,
+                src->radius[0] * span_u,
+                src->radius[1] * span_v,
+            },
+        };
+        vk_push_constants(cmd, sizeof(push), &push);
+        vk.CmdDraw(cmd, 6, 1, 0, 0);
+        c.trisDrawn += 2;
+    }
+}
+
 void vk_composite_scene_texture(void)
 {
     vec4_t color = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -160,6 +246,9 @@ void vk_composite_scene_texture(void)
     }
 
     vk_draw_refdef_texture(pipeline, &vk.scene_texture, color);
+
+    if (vk.frame_heathaze && vk.fd_valid)
+        vk_draw_heat_haze();
 }
 
 void vk_draw_fullscreen_texture_sized(VkPipeline pipeline,
@@ -342,7 +431,8 @@ static void vk_composite_ssr(void)
 // still has to be shown, but without effects that need this frame's view.
 void vk_finish_postprocess_scene(void)
 {
-    if (!vk.frame_bloom && !vk.frame_waterwarp && !vk.frame_ssr)
+    if (!vk.frame_bloom && !vk.frame_waterwarp && !vk.frame_ssr &&
+        !vk.frame_heathaze)
         return;
 
     VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
@@ -495,6 +585,7 @@ void vk_finish_postprocess_scene(void)
 
     vk.frame_bloom = false;
     vk.frame_waterwarp = false;
+    vk.frame_heathaze = false;
     vk.frame_ssr = false;
 }
 

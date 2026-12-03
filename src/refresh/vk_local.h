@@ -645,6 +645,7 @@ typedef struct {
     VkPipeline texture_pipeline;
     VkPipeline scene_pipeline;
     VkPipeline waterwarp_pipeline;
+    VkPipeline heathaze_pipeline;
     VkPipeline bloom_downscale_pipeline;
     VkPipeline bloom_blur_pipeline;
     VkPipeline bloom_add_pipeline;
@@ -753,6 +754,7 @@ typedef struct {
     vk_draw_scope_t draw_scope;
     bool frame_bloom;
     bool frame_waterwarp;
+    bool frame_heathaze;
     bool frame_ssr;
     bool ssr_ready;
     float scale;
@@ -1119,6 +1121,7 @@ bool vk_bloom_requested(void);
 bool vk_bloom_supported(void);
 bool vk_ssr_enabled_for_frame(void);
 bool vk_waterwarp_enabled_for_frame(void);
+bool vk_heathaze_enabled_for_frame(void);
 float vk_bloom_blur_sigma(void);
 uint32_t vk_bloom_downsample_value(void);
 void vk_composite_scene_texture(void);

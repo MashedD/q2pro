@@ -6,6 +6,12 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `gl_heathaze` makes the air shimmer above lava, behind rockets and around
+  explosions, in both the OpenGL (GLSL) and Vulkan renderers. The effects
+  menu has a "heat haze" entry.
+
 ## [1.7.5] - 2026-11-29
 
 ### Changed

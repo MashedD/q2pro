@@ -1100,6 +1100,10 @@ void vk_destroy_swapchain(void)
         vk.DestroyPipeline(vk.device, vk.waterwarp_pipeline, NULL);
         vk.waterwarp_pipeline = VK_NULL_HANDLE;
     }
+    if (vk.heathaze_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.heathaze_pipeline, NULL);
+        vk.heathaze_pipeline = VK_NULL_HANDLE;
+    }
 
     if (vk.bloom_downscale_pipeline) {
         vk.DestroyPipeline(vk.device, vk.bloom_downscale_pipeline, NULL);
@@ -2134,6 +2138,12 @@ bool vk_create_swapchain(int width, int height)
         !vk_create_texture_pipeline_ex(&vk.waterwarp_pipeline,
                                        vk_waterwarp_frag_spv,
                                        sizeof(vk_waterwarp_frag_spv),
+                                       false,
+                                       vk.swapchain_extent,
+                                       false) ||
+        !vk_create_texture_pipeline_ex(&vk.heathaze_pipeline,
+                                       vk_heathaze_frag_spv,
+                                       sizeof(vk_heathaze_frag_spv),
                                        false,
                                        vk.swapchain_extent,
                                        false) ||

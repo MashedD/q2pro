@@ -22,6 +22,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
  */
 
 #include "gl.h"
+#include "heathaze.h"
 
 glRefdef_t glr;
 glStatic_t gl_static;
@@ -750,7 +751,73 @@ typedef enum {
     PP_NONE      = 0,
     PP_WATERWARP = BIT(0),
     PP_BLOOM     = BIT(1),
+    PP_HEATHAZE  = BIT(2),
 } pp_flags_t;
+
+static haze_source_t gl_haze_sources[HAZE_MAX_SOURCES];
+static int gl_haze_count;
+
+// Draws the 3D view again over each heat haze source, through a moving
+// distortion (GLS_HEAT_HAZE in shader.c), on top of the view already put on
+// screen. With bloom the bloom is added in the same pass, displaced alike.
+static void GL_DrawHeatHaze(bool bloom)
+{
+    glStateBits_t bits = GLS_HEAT_HAZE;
+
+    GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_SCENE);
+    if (bloom) {
+        GL_ForceTexture(TMU_LIGHTMAP, TEXNUM_PP_BLUR_0);
+        bits |= GLS_BLOOM_OUTPUT;
+    }
+
+    for (int i = 0; i < gl_haze_count; i++) {
+        const haze_source_t *src = &gl_haze_sources[i];
+        bool plume = src->kind == HAZE_PLUME;
+        // the rectangle in view coordinates, top left origin; plumes rise
+        float u0 = src->center[0] - src->radius[0];
+        float u1 = src->center[0] + src->radius[0];
+        float v0 = src->center[1] - src->radius[1] * (plume ? 2.2f : 1.0f);
+        float v1 = src->center[1] + src->radius[1];
+        u0 = Q_clipf(u0, 0, 1);
+        u1 = Q_clipf(u1, 0, 1);
+        v0 = Q_clipf(v0, 0, 1);
+        v1 = Q_clipf(v1, 0, 1);
+        if (u1 <= u0 || v1 <= v0)
+            continue;
+
+        // the scene texture has its origin at the bottom left
+        Vector4Set(gls.u_block.fog_color, src->center[0], 1 - src->center[1],
+                   src->radius[0], src->radius[1]);
+        gls.u_block.w_amp[0] = src->strength;
+        gls.u_block.w_amp[1] = src->seed;
+        gls.u_block.w_phase[0] = plume ? 0 : 1;
+        gls.u_block.w_phase[1] = 0;
+        gls.u_block.time = glr.fd.time;
+
+        float x = glr.fd.x + u0 * glr.fd.width;
+        float y = glr.fd.y + v0 * glr.fd.height;
+        float w = (u1 - u0) * glr.fd.width;
+        float h = (v1 - v0) * glr.fd.height;
+
+        GL_BindArrays(VA_POSTPROCESS);
+        GL_StateBits(GLS_DEPTHTEST_DISABLE | GLS_DEPTHMASK_FALSE |
+                     GLS_CULL_DISABLE | GLS_TEXTURE_REPLACE | bits);
+        GL_ArrayBits(GLA_VERTEX | GLA_TC);
+        gl_backend->load_uniforms();
+
+        Vector4Set(tess.vertices,      x,     y,     u0, 1 - v0);
+        Vector4Set(tess.vertices +  4, x,     y + h, u0, 1 - v1);
+        Vector4Set(tess.vertices +  8, x + w, y,     u1, 1 - v0);
+        Vector4Set(tess.vertices + 12, x + w, y + h, u1, 1 - v1);
+
+        GL_LockArrays(4);
+        qglDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        GL_UnlockArrays();
+    }
+
+    // put back the uniforms that 2D drawing expects
+    GL_Setup2D();
+}
 
 static pp_flags_t GL_BindFramebuffer(void)
 {
@@ -766,15 +833,22 @@ static pp_flags_t GL_BindFramebuffer(void)
     if (!(glr.fd.rdflags & RDF_NOWORLDMODEL) && gl_bloom->integer)
         flags |= PP_BLOOM;
 
+    gl_haze_count = R_GatherHeatHaze(&glr.fd, gl_static.world.cache,
+                                     gl_haze_sources, HAZE_MAX_SOURCES);
+    if (gl_haze_count)
+        flags |= PP_HEATHAZE;
+
     if (flags)
         resized = glr.fd.width != glr.framebuffer_width || glr.fd.height != glr.framebuffer_height;
 
-    if (resized || gl_waterwarp->modified || gl_bloom->modified) {
+    if (resized || gl_waterwarp->modified || gl_bloom->modified ||
+        gl_heathaze->modified) {
         glr.framebuffer_ok     = GL_InitFramebuffers();
         glr.framebuffer_width  = glr.fd.width;
         glr.framebuffer_height = glr.fd.height;
         gl_waterwarp->modified = false;
         gl_bloom->modified     = false;
+        gl_heathaze->modified  = false;
         if (gl_bloom->integer)
             gl_backend->update_blur();
     }
@@ -878,7 +952,13 @@ void R_RenderFrame(const refdef_t *fd)
     } else if (pp_flags & PP_WATERWARP) {
         GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_SCENE);
         GL_PostProcess(GLS_WARP_ENABLE, glr.fd.x, glr.fd.y, glr.fd.width, glr.fd.height);
+    } else if (pp_flags & PP_HEATHAZE) {
+        GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_SCENE);
+        GL_PostProcess(GLS_DEFAULT, glr.fd.x, glr.fd.y, glr.fd.width, glr.fd.height);
     }
+
+    if ((pp_flags & PP_HEATHAZE) && !gl_showbloom->integer)
+        GL_DrawHeatHaze(pp_flags & PP_BLOOM);
 
     if (gl_polyblend->integer)
         GL_Blend();
@@ -1119,6 +1199,7 @@ static void GL_Register(void)
 #endif
     gl_damageblend_frac = Cvar_Get("gl_damageblend_frac", "0.2", 0);
     gl_waterwarp = Cvar_Get("gl_waterwarp", "0", 0);
+    R_InitHeatHaze();
     gl_fog = Cvar_Get("gl_fog", "1", 0);
     gl_bloom = Cvar_Get("gl_bloom", "0", CVAR_ARCHIVE);
     gl_bloom_lamps = Cvar_Get("gl_bloom_lamps", "1", CVAR_ARCHIVE);

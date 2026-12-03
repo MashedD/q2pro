@@ -84,6 +84,7 @@ refresh_src = [
   'src/refresh/backend.c',
   'src/refresh/draw.c',
   'src/refresh/gl_device.c',
+  'src/refresh/heathaze.c',
   'src/refresh/hq2x.c',
   'src/refresh/images.c',
   'src/refresh/legacy.c',
@@ -361,7 +362,7 @@ if vulkan.found()
   vk_shader_headers = []
   foreach shader : ['vk_rect.vert', 'vk_rect.frag', 'vk_vignette.vert',
                     'vk_tex.vert', 'vk_tex.frag',
-                    'vk_waterwarp.frag',
+                    'vk_waterwarp.frag', 'vk_heathaze.frag',
                     'vk_bloom_downscale.frag', 'vk_bloom_blur.frag',
                     'vk_ssr.vert', 'vk_ssr.frag', 'vk_ssr_resolve.frag',
                     'vk_scene.frag',
