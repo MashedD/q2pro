@@ -8,6 +8,9 @@ All notable changes to this fork are documented here. The format follows
 
 ### Added
 
+- `vk_rt_rail_light` lets a railgun shot light the room along its path for
+  a moment, with ray-traced shadows. The Ray-Traced Lighting menu has a
+  "rail light" entry.
 - `vk_rt_entity_shadows` gives players, monsters and items soft ray-traced
   shadows under dynamic lights and sunlight, and darkens the ground at their
   feet. The Ray-Traced Lighting menu has a "model shadows" entry.

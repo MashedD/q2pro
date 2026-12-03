@@ -1822,6 +1822,35 @@ static void CL_RTRailIonization(void)
     ex->ent.angles[2] = railspiral_color.u8[2] / 255.0f;
 }
 
+// The rail's path as a light that lights the room along it for a moment
+// (vk_rt_rail_light): from the muzzle to just short of where it hit, so
+// the light doesn't start inside the wall.
+static void CL_RTRailLight(void)
+{
+    vec3_t direction, end;
+
+    if (!CL_RTEffectsActive())
+        return;
+    VectorSubtract(te.pos2, te.pos1, direction);
+    float length = VectorNormalize(direction);
+    if (length <= 8.0f)
+        return;
+    VectorMA(te.pos2, -4.0f, direction, end);
+
+    // the color of the trail that is drawn: the classic one is a blue
+    // spiral around a white core
+    color_t color = railcore_color;
+    if (!cl_railtrail_type->integer && te.type != TE_RAILTRAIL2)
+        color.u32 = MakeColor(140, 170, 255, 255);
+    else if (cl_railtrail_type->integer == 2 || cl_railcore_width->integer <= 0)
+        color = railspiral_color;
+
+    explosion_t *ex = CL_RTEffect(te.pos1, direction, RF_RT_RAIL_LIGHT,
+                                  color.u32, 1.0f, 4);
+    if (ex)
+        VectorCopy(end, ex->ent.oldorigin);
+}
+
 static explosion_t *CL_RTImpact(const vec3_t origin, const vec3_t normal,
                                 uint32_t rgba, float scale)
 {
@@ -2169,6 +2198,7 @@ void CL_ParseTEnt(void)
     case TE_RAILTRAIL2:
         CL_RailTrail();
         CL_RTRailIonization();
+        CL_RTRailLight();
         S_StartSound(te.pos2, 0, 0, cl_sfx_railg, 1, ATTN_NORM, 0);
         break;
 

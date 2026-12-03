@@ -78,6 +78,7 @@ cvar_t *vk_rt_emissive_motes;
 cvar_t *vk_rt_afterglow;
 cvar_t *vk_rt_sunlight;
 cvar_t *vk_rt_entity_shadows;
+cvar_t *vk_rt_rail_light;
 cvar_t *vk_rt_emissive_halo;
 cvar_t *vk_rt_emissive_flicker;
 cvar_t *vk_rt_reflections;
@@ -2608,6 +2609,7 @@ bool VKR_Init(bool total)
                                      CVAR_ARCHIVE);
     vk_rt_entity_shadows = Cvar_Get("vk_rt_entity_shadows", "0",
                                     CVAR_ARCHIVE);
+    vk_rt_rail_light = Cvar_Get("vk_rt_rail_light", "0", CVAR_ARCHIVE);
     vk_rt_debug = Cvar_Get("vk_rt_debug", "0", 0);
 #if USE_DEBUG
     vk_showstats = Cvar_Get("gl_showstats", "0", 0);

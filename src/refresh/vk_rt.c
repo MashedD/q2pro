@@ -1126,13 +1126,16 @@ void vk_probe_raytracing(void)
 //
 // The buffer holds one slot per swapchain image. A slot has a header, then
 // the capsules: two vec4 each, the ends of the segment, with the radius in
-// the first one's w.
+// the first one's w. Rail lights follow: the ends of the path with the
+// brightness and the reach in w, then the color.
 typedef struct {
     uint32_t count;
-    uint32_t reserved[3];
+    uint32_t rail_light_count;
+    uint32_t reserved[2];
     float strength;
     float reserved_params[3];
     float capsules[VK_RT_MAX_CAPSULES][2][4];
+    float rail_lights[VK_RT_MAX_RAIL_LIGHTS][3][4];
 } vk_gpu_capsules_t;
 
 bool vk_create_rt_capsule_buffer(void)
@@ -1261,9 +1264,51 @@ static bool vk_rt_entity_capsule(const entity_t *ent, float out[2][4])
     return true;
 }
 
+// The rails fired in the last moments, as lights along their paths. The
+// client sends each as an effect entity from the muzzle (origin) to where
+// it hit (oldorigin) that lives four frames; the light flashes and fades
+// over them.
+static void vk_update_rt_rail_lights(const refdef_t *fd,
+                                     vk_gpu_capsules_t *slot)
+{
+    float strength = vk_rt_rail_light ?
+        Cvar_ClampValue(vk_rt_rail_light, 0.0f, 1.0f) : 0.0f;
+    uint32_t count = 0;
+
+    slot->rail_light_count = 0;
+    if (strength <= 0.0f || !fd || !fd->entities ||
+        (fd->rdflags & RDF_NOWORLDMODEL))
+        return;
+
+    for (int i = fd->num_entities - 1; i >= 0 &&
+         count < VK_RT_MAX_RAIL_LIGHTS; i--) {
+        const entity_t *ent = &fd->entities[i];
+        if ((ent->flags & (RF_EFFECT_ONLY | RF_RT_RAIL_LIGHT)) !=
+            (RF_EFFECT_ONLY | RF_RT_RAIL_LIGHT))
+            continue;
+
+        float phase = (ent->oldframe + 1.0f -
+            Q_clipf(ent->backlerp, 0.0f, 1.0f)) / 3.0f;
+        if (phase < 0.0f || phase >= 1.0f)
+            continue;
+        float fade = 1.0f - phase;
+
+        float (*light)[4] = slot->rail_lights[count++];
+        VectorCopy(ent->origin, light[0]);
+        light[0][3] = 1.2f * strength * fade * fade;
+        VectorCopy(ent->oldorigin, light[1]);
+        light[1][3] = 192.0f;
+        light[2][0] = ent->rgba.u8[0] / 255.0f;
+        light[2][1] = ent->rgba.u8[1] / 255.0f;
+        light[2][2] = ent->rgba.u8[2] / 255.0f;
+        light[2][3] = 0.0f;
+    }
+    slot->rail_light_count = count;
+}
+
 // Fills this frame's slot with the capsules of the models nearest to the
-// view. With vk_rt_entity_shadows 0 the slot is empty and the shaders skip
-// the capsules altogether.
+// view and the rail lights. With vk_rt_entity_shadows 0 there are no
+// capsules and the shaders skip them altogether.
 void vk_update_rt_capsules(const refdef_t *fd)
 {
     if (!vk.rt_capsule_mapped)
@@ -1272,6 +1317,7 @@ void vk_update_rt_capsules(const refdef_t *fd)
     vk_gpu_capsules_t *slot = (vk_gpu_capsules_t *)
         ((byte *)vk.rt_capsule_mapped +
          vk_rt_capsule_slot() * vk.rt_capsule_stride);
+    vk_update_rt_rail_lights(fd, slot);
     float strength = vk_rt_entity_shadows ?
         Cvar_ClampValue(vk_rt_entity_shadows, 0.0f, 1.0f) : 0.0f;
     slot->count = 0;
