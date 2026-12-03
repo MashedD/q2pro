@@ -43,6 +43,10 @@ static const uint32_t vk_waterwarp_frag_spv[] =
 #include "vk_waterwarp_frag_spv.h"
 ;
 
+static const uint32_t vk_heathaze_frag_spv[] =
+#include "vk_heathaze_frag_spv.h"
+;
+
 static const uint32_t vk_bloom_blur_frag_spv[] =
 #include "vk_bloom_blur_frag_spv.h"
 ;

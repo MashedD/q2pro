@@ -338,6 +338,8 @@ begin effects
         "screen blending" gl_polyblend
     toggle --status "Wavy screen while under water. Shaders backend only" \
         "screen warping" gl_waterwarp
+    range --status "Shimmering air above lava, behind rockets and around explosions. Shaders backend or Vulkan" \
+        "heat haze" gl_heathaze 0 1 0.1
     toggle --status "Show the explosion model for grenades. Off keeps only particles" \
         "grenade explosions" cl_disable_explosions ~0
     toggle --status "Show the explosion model for rockets. Off keeps only particles" \

@@ -8,6 +8,7 @@ the Free Software Foundation; either version 2 of the License, or
 */
 
 #include "vk_local.h"
+#include "heathaze.h"
 
 #if USE_VULKAN
 
@@ -2545,6 +2546,7 @@ bool VKR_Init(bool total)
     vk_showtearing = Cvar_Get("gl_showtearing", "0", CVAR_CHEAT);
     vk_showbloom = Cvar_Get("gl_showbloom", "0", CVAR_CHEAT);
     vk_waterwarp = Cvar_Get("gl_waterwarp", "0", 0);
+    R_InitHeatHaze();
     vk_bloom_sigma = Cvar_Get("gl_bloom_sigma", "4", 0);
     vk_bloom_lamps = Cvar_Get("gl_bloom_lamps", "1", CVAR_ARCHIVE);
     vk_bloom_downsample = Cvar_Get("vk_bloom_downsample", "4", 0);
@@ -3492,8 +3494,10 @@ void VKR_BeginFrame(void)
 
     vk.frame_bloom = vk_bloom_enabled_for_frame();
     vk.frame_waterwarp = vk_waterwarp_enabled_for_frame();
+    vk.frame_heathaze = vk_heathaze_enabled_for_frame();
     vk.frame_ssr = vk_ssr_enabled_for_frame();
-    bool postprocess = vk.frame_bloom || vk.frame_waterwarp || vk.frame_ssr;
+    bool postprocess = vk.frame_bloom || vk.frame_waterwarp || vk.frame_ssr ||
+        vk.frame_heathaze;
 
     // The postprocess target is selected from the previous refdef before the
     // client submits this frame. Do not otherwise reuse that refdef: menu-only

@@ -587,6 +587,30 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
         if (bits & GLS_WARP_ENABLE)
             GLSL(tc += w_amp * sin(tc.ts * w_phase + u_time);)
 
+        // heat haze (heathaze.c, GL_DrawHeatHaze): u_fog_color is the
+        // source's center and radius in scene coordinates, w_amp its
+        // strength and seed, w_phase.x 1 for a round source, 0 for a plume
+        // rising from lava. The shimmer fades to nothing at the edges of
+        // the rectangle, so it blends into the scene drawn under it.
+        if (bits & GLS_HEAT_HAZE) {
+            GLSL({
+                vec2 hz = (tc - u_fog_color.xy) / u_fog_color.zw;
+                float mask;
+                if (w_phase.x > 0.5) {
+                    mask = 1.0 - smoothstep(0.35, 1.0, length(hz));
+                } else {
+                    vec2 q = vec2(hz.x, (hz.y - 0.5) * 0.62);
+                    mask = (1.0 - smoothstep(0.30, 1.0, length(q))) *
+                           smoothstep(-1.0, -0.45, hz.y);
+                }
+                float seed = w_amp.y;
+                vec2 wobble = vec2(
+                    sin(hz.y * 9.0 - u_time * 7.0 + seed + sin(hz.x * 5.0 + u_time * 2.3)),
+                    cos(hz.y * 7.0 - u_time * 5.5 + hz.x * 6.0 + seed * 1.7));
+                tc += wobble * u_fog_color.zw * 0.07 * w_amp.x * mask;
+            })
+        }
+
         if (bits & GLS_BLUR_MASK)
             GLSL(vec4 diffuse = blur(u_texture, tc, u_fog_color.xy);)
         else

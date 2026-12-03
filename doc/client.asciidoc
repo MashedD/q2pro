@@ -1276,6 +1276,15 @@ gl_waterwarp::
     Enable screen warping effect when underwater. Only effective when using
     GLSL backend. Default value is 0 (disabled).
 
+gl_heathaze::
+    Makes the air shimmer above lava, behind flying rockets and around fresh
+    explosions, from 0 to 1. The 3D view is drawn again through a moving
+    distortion over each source, up to 16 nearest ones, so the cost is small
+    and independent of the map. Lava is only shimmered where nothing that
+    is lit by a lightmap stands between it and the viewer. Works with the
+    GLSL backend and with Vulkan, not under water. Default value is 0
+    (disabled).
+
 gl_fog::
     Enable re-release fog effect. Only effective when using GLSL backend.
     Default value is 1 (enabled).
