@@ -8,6 +8,11 @@
 // the shadows stay where they are whichever way the camera turns: found in
 // the depth buffer of the view, they came and went with it.
 //
+// The lightmap itself is left alone. Renderers add brightness to it
+// (gl_brightness) after it is read, which in dark rooms is most of the
+// light, so the shadows darken the light that comes out of that instead:
+// BSP_ContactShade() gives how much for each luxel.
+//
 // Doors, platforms and other moving models are not baked: what is in their
 // way changes when they move, and they leave the world's luxels alone.
 
@@ -123,21 +128,62 @@ static float contact_occlusion(const bsp_t *bsp, const vec3_t origin,
     return Q_clipf(occlusion / CONTACT_RAYS, 0.0f, 1.0f);
 }
 
-// Where the rays of a luxel start. Luxels at the edge of a face can lie
-// past it, inside the wall next to it, where every ray would be blocked
-// at once: those move towards the middle of the face until they are out.
+// Luxels at the edge of a face can lie up to a luxel past it: the
+// lightmap covers the face in whole luxels. Past the edge where a wall
+// stands on the floor they are inside the wall. They are moved back onto
+// the face, just inside its edge, where the shadow is darkest. Moving them
+// towards the middle of the face instead took them tens of units from the
+// wall on large faces, and the shadow along the wall was lost.
+static void clamp_to_face(const bsp_t *bsp, const mface_t *face,
+                          const vec3_t normal, const vec3_t center,
+                          vec3_t point)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < face->numsurfedges; i++) {
+            const msurfedge_t *e0 = face->firstsurfedge + i;
+            const msurfedge_t *e1 = face->firstsurfedge +
+                (i + 1) % face->numsurfedges;
+            const float *v0 = bsp->vertices[bsp->edges[e0->edge].v[e0->vert]].point;
+            const float *v1 = bsp->vertices[bsp->edges[e1->edge].v[e1->vert]].point;
+            vec3_t edge, inward, rel;
+
+            VectorSubtract(v1, v0, edge);
+            CrossProduct(normal, edge, inward);
+            if (VectorNormalize(inward) < 0.001f)
+                continue;
+            VectorSubtract(center, v0, rel);
+            if (DotProduct(rel, inward) < 0)
+                VectorNegate(inward, inward);
+
+            VectorSubtract(point, v0, rel);
+            float dist = DotProduct(rel, inward);
+            if (dist < 0.5f)
+                VectorMA(point, 0.5f - dist, inward, point);
+        }
+    }
+}
+
+// Where the rays of a luxel start, just above the face. Should that still
+// be inside something, such as a thin trim on the edge, it moves towards
+// the middle of the face in small steps until it is out.
 static bool luxel_origin(const bsp_t *bsp, const vec3_t point,
                          const vec3_t center, const vec3_t normal,
                          vec3_t origin)
 {
-    for (int i = 0; i <= 4; i++) {
+    vec3_t dir;
+    float len;
+
+    VectorSubtract(center, point, dir);
+    len = VectorNormalize(dir);
+    for (float f = 0; ; f += 2.0f) {
         vec3_t p;
-        LerpVector(point, center, i * 0.25f, p);
+        VectorMA(point, min(f, len), dir, p);
         VectorMA(p, CONTACT_BIAS, normal, origin);
         if (!point_in_solid(bsp, origin))
             return true;
+        if (f >= len || f >= 32.0f)
+            return false;
     }
-    return false;
 }
 
 static void bake_face(const bsp_t *bsp, const mface_t *face, byte *contact)
@@ -178,6 +224,7 @@ static void bake_face(const bsp_t *bsp, const mface_t *face, byte *contact)
             byte value = 1;
 
             luxel_point(&solver, face, s, t, point);
+            clamp_to_face(bsp, face, normal, center, point);
             if (luxel_origin(bsp, point, center, normal, origin))
                 value = 1 + Q_rint(contact_occlusion(bsp, origin, normal) * 254);
 
@@ -197,8 +244,6 @@ static void bake_contact(bsp_t *bsp)
 
     // 0 for the bytes of no face of the world, which keep their light
     bsp->contact = Z_Mallocz(bsp->numlightmapbytes);
-    bsp->contact_source = Z_Malloc(bsp->numlightmapbytes);
-    memcpy(bsp->contact_source, bsp->lightmap, bsp->numlightmapbytes);
 
     // the faces of doors, platforms and other models that can move; model
     // 0, the world, need not list its own
@@ -209,9 +254,8 @@ static void bake_contact(bsp_t *bsp)
     }
 
     for (int i = 0; i < bsp->numfaces; i++) {
-        if (moving[i])
-            continue;
-        bake_face(bsp, &bsp->faces[i], bsp->contact);
+        if (!moving[i])
+            bake_face(bsp, &bsp->faces[i], bsp->contact);
     }
     Z_Free(moving);
 
@@ -224,16 +268,14 @@ static void bake_contact(bsp_t *bsp)
 /*
 BSP_SetContactShadows
 
-Darkens the lightmap of the world with its contact shadows, as much as
-strength says, from 0 for none to 1. The shadows are baked the first time
-they are needed. Returns true if the lightmap changed, which the renderer
-then has to upload again. The lightmap has to have its axes and extents
-set up, which renderers do when they load the world.
+Sets how dark the contact shadows of the world are, from 0 for none to 1.
+They are baked the first time they are needed. Returns true if the shade
+of any luxel changed, and the renderer then has to build its lightmaps
+again. The lightmap has to have its axes and extents set up, which
+renderers do when they load the world.
 */
 bool BSP_SetContactShadows(bsp_t *bsp, float strength)
 {
-    byte factors[256];
-
     if (!bsp || !bsp->lightmap || !bsp->numlightmapbytes ||
         !bsp->faces || !bsp->nodes)
         return false;
@@ -242,32 +284,43 @@ bool BSP_SetContactShadows(bsp_t *bsp, float strength)
     if (strength == bsp->contact_strength)
         return false;
 
-    if (!bsp->contact)
+    if (strength > 0 && !bsp->contact)
         bake_contact(bsp);
 
     // the same darkening as contact_from_occlusion() in
     // vk_world_pixel_rt.frag, in 1/255 of the light
-    factors[0] = 255;
+    bsp->contact_shade[0] = 255;
     for (int i = 1; i < 256; i++) {
         float occlusion = (i - 1) / 254.0f;
         float shade = 1.0f - Q_clipf(occlusion * strength * 2.25f, 0.0f, 0.85f);
-        factors[i] = Q_rint(shade * 255);
+        bsp->contact_shade[i] = Q_rint(shade * 255);
     }
-
-    const byte *src = bsp->contact_source;
-    const byte *contact = bsp->contact;
-    byte *dst = bsp->lightmap;
-    for (int i = 0; i < bsp->numlightmapbytes; i++)
-        dst[i] = (src[i] * factors[contact[i]] + 127) / 255;
 
     bsp->contact_strength = strength;
     return true;
 }
 
+/*
+BSP_ContactShade
+
+How much of the light to keep at luxel (s, t) of a face, from 0 to 255.
+*/
+byte BSP_ContactShade(const bsp_t *bsp, const mface_t *face, int s, int t)
+{
+    if (!bsp->contact || bsp->contact_strength <= 0 || !face->lightmap ||
+        face->lightmap < bsp->lightmap)
+        return 255;
+
+    size_t offset = face->lightmap - bsp->lightmap +
+        ((size_t)t * face->lm_width + s) * 3;
+    if (offset >= bsp->numlightmapbytes)
+        return 255;
+    return bsp->contact_shade[bsp->contact[offset]];
+}
+
 void BSP_FreeContactShadows(bsp_t *bsp)
 {
     Z_Freep(&bsp->contact);
-    Z_Freep(&bsp->contact_source);
 }
 
 #endif // USE_REF

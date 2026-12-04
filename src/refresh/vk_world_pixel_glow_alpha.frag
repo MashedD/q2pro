@@ -80,10 +80,13 @@ void main()
             float luma = dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722));
             texel.rgb = mix(texel.rgb, vec3(luma), pc.desaturation);
         }
-        vec3 lm = pc.lm_scale.x < 0.0 ? vec3(1.0) : texture(lm_sampler, v_lmuv).rgb;
-        lm = mix(lm, vec3(1.0), glow.a);
+        // alpha is the contact shadow, which darkens the light with
+        // vk_brightness added but not dynamic light
+        vec4 lm = pc.lm_scale.x < 0.0 ? vec4(1.0) : texture(lm_sampler, v_lmuv);
+        lm = mix(lm, vec4(1.0), glow.a);
         out_color = texel;
-        out_color.rgb *= (lm + pc.scroll.www) * pc.color.rgb + dynamic_light();
+        out_color.rgb *= (lm.rgb + pc.scroll.www) * pc.color.rgb * lm.a +
+            dynamic_light();
         out_color.a *= v_color.a;
         if (pc.intensity < 0.0) {
             out_color.rgb *= (out_color.r + out_color.g + out_color.b) / 3.0;

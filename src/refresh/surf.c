@@ -100,8 +100,27 @@ DYNAMIC BLOCKLIGHTS
 
 static float blocklights[MAX_BLOCKLIGHTS * 3];
 
+// Contact shadows (BSP_SetContactShadows) darken the light that comes out
+// of the lightmap and gl_brightness together. With shaders that is added
+// in the shader, so the shade goes to the lightmap's alpha, which the
+// shader multiplies by; without, it darkens the color here.
+static bool contact_shadows_in_alpha(void)
+{
+    const bsp_t *bsp = gl_static.world.cache;
+    return gl_static.use_shaders && bsp && bsp->contact &&
+        bsp->contact_strength > 0;
+}
+
+// lightmaps need an alpha channel for the contact shadows
+static GLenum lightmap_format(void)
+{
+    return contact_shadows_in_alpha() ? GL_RGBA : lm.comp;
+}
+
 static void put_blocklights(const mface_t *surf)
 {
+    const bsp_t *bsp = gl_static.world.cache;
+    bool alpha = contact_shadows_in_alpha();
     float add, modulate, scale = lm.scale;
     int i, j, smax, tmax, stride = 1 << lm.block_shift;
     const float *bl;
@@ -124,11 +143,14 @@ static void put_blocklights(const mface_t *surf)
         byte *dst;
         for (j = 0, dst = out; j < smax; j++, bl += 3, dst += 4) {
             vec3_t tmp;
+            byte shade = BSP_ContactShade(bsp, surf, j, i);
             adjust_color_f(tmp, bl, add, modulate, scale);
+            if (!alpha && shade < 255)
+                VectorScale(tmp, shade * (1.0f / 255), tmp);
             dst[0] = (byte)tmp[0];
             dst[1] = (byte)tmp[1];
             dst[2] = (byte)tmp[2];
-            dst[3] = 255;
+            dst[3] = alpha ? shade : 255;
         }
     }
 }
@@ -362,7 +384,7 @@ static void LM_UploadBlock(void)
     clear_dirty_region(m);
 
     GL_ForceTexture(TMU_LIGHTMAP, lm.texnums[lm.nummaps]);
-    qglTexImage2D(GL_TEXTURE_2D, 0, lm.comp,
+    qglTexImage2D(GL_TEXTURE_2D, 0, lightmap_format(),
                   lm.block_size, lm.block_size, 0,
                   GL_RGBA, GL_UNSIGNED_BYTE, m->buffer);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -517,7 +539,7 @@ static void LM_RebuildSurfaces(void)
     // upload all lightmaps
     for (i = 0, m = lm.lightmaps; i < lm.nummaps; i++, m++) {
         GL_ForceTexture(TMU_LIGHTMAP, lm.texnums[i]);
-        qglTexImage2D(GL_TEXTURE_2D, 0, lm.comp,
+        qglTexImage2D(GL_TEXTURE_2D, 0, lightmap_format(),
                       lm.block_size, lm.block_size, 0,
                       GL_RGBA, GL_UNSIGNED_BYTE, m->buffer);
         clear_dirty_region(m);

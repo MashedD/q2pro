@@ -792,7 +792,7 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
 
         if (bits & GLS_GLOWMAP_ENABLE) {
             GLSL(vec4 glowmap = texture(u_glowmap, tc);)
-            GLSL(lightmap.rgb = mix(lightmap.rgb, vec3(1.0), glowmap.a);)
+            GLSL(lightmap = mix(lightmap, vec4(1.0), glowmap.a);)
 
             if (bits & GLS_BLOOM_GENERATE) {
                 GLSL(bloom.rgb = diffuse.rgb * glowmap.a;)
@@ -801,7 +801,8 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
             }
         }
 
-        GLSL(diffuse.rgb *= (lightmap.rgb + u_add) * u_modulate;)
+        // alpha is the contact shadow (put_blocklights() in surf.c)
+        GLSL(diffuse.rgb *= (lightmap.rgb + u_add) * u_modulate * lightmap.a;)
     }
 
     if (bits & (GLS_INTENSITY_ENABLE | GLS_INTENSITY_2D))
