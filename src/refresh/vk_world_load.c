@@ -96,6 +96,13 @@ static bool vk_sample_surface_light(const bsp_t *bsp, const mface_t *face,
         lightmap += size;
     }
 
+    // contact shadows (BSP_SetContactShadows)
+    float shade = (w1 * BSP_ContactShade(bsp, face, s0, t0) +
+                   w2 * BSP_ContactShade(bsp, face, s1, t0) +
+                   w3 * BSP_ContactShade(bsp, face, s1, t1) +
+                   w4 * BSP_ContactShade(bsp, face, s0, t1)) / 255.0f;
+    VectorScale(color, shade, color);
+
     color[0] = Q_clipf(color[0] / 255.0f, 0.0f, 1.0f);
     color[1] = Q_clipf(color[1] / 255.0f, 0.0f, 1.0f);
     color[2] = Q_clipf(color[2] / 255.0f, 0.0f, 1.0f);
@@ -161,9 +168,13 @@ static uint32_t vk_pixel_lightmap_texel(const mface_t *face, const refdef_t *fd,
         rgb[2] = y + (rgb[2] - y) * saturation;
     }
 
+    // alpha is the contact shadow (BSP_SetContactShadows), which the shaders
+    // apply after vk_brightness is added
     return MakeColor(Q_clipf(rgb[0], 0.0f, 255.0f),
                      Q_clipf(rgb[1], 0.0f, 255.0f),
-                     Q_clipf(rgb[2], 0.0f, 255.0f), 255);
+                     Q_clipf(rgb[2], 0.0f, 255.0f),
+                     vk.world.cache ?
+                     BSP_ContactShade(vk.world.cache, face, s, t) : 255);
 }
 
 static void vk_fill_pixel_lightmap_atlas(uint32_t *pixels, uint32_t atlas_w,

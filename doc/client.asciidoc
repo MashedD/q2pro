@@ -1352,8 +1352,9 @@ gl_contact_shadows::
     from 0 to 1: short shadows from light falling from above. When the map
     loads, rays go up and to the sides from every luxel of the world's
     lightmap, traced through the map, and the part of them blocked darkens
-    it. The shadows are baked into the lightmap, so they cost nothing while
-    playing and stay where they are when the camera turns; baking takes
+    it, together with the brightness ‘gl_brightness’ adds. The shadows are
+    baked with the lightmap, so they cost nothing while playing and stay
+    where they are when the camera turns; baking takes
     a fraction of a second, when the map loads or the value changes. Doors
     and other moving brush models are not baked. Works with the OpenGL and
     Vulkan renderers. With Vulkan ray tracing (‘vk_raytracing’ and

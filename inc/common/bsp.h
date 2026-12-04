@@ -304,12 +304,12 @@ typedef struct {
 
     bool            lm_decoupled;
 
-    // contact shadows baked into the lightmap (BSP_SetContactShadows): the
+    // contact shadows baked for the lightmap (BSP_SetContactShadows): the
     // part of the rays blocked at each lightmap byte, 1 to 255 and 0 for
-    // none, and the lightmap as loaded
+    // none, how strong they are, and the light kept for each of those
     byte            *contact;
-    byte            *contact_source;
     float           contact_strength;
+    byte            contact_shade[256];
 #endif
     bool            extended;   // QBSP extended format
     bool            has_bspx;   // has BSPX header
@@ -341,6 +341,7 @@ void BSP_TransformedLightPoint(lightpoint_t *point, const vec3_t start, const ve
 const lightgrid_sample_t *BSP_LookupLightgrid(const lightgrid_t *grid, const uint32_t point[3]);
 
 bool BSP_SetContactShadows(bsp_t *bsp, float strength);
+byte BSP_ContactShade(const bsp_t *bsp, const mface_t *face, int s, int t);
 void BSP_FreeContactShadows(bsp_t *bsp);
 #endif
 
