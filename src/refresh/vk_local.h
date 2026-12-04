@@ -410,7 +410,8 @@ typedef struct {
     float axis_y[4];
     float axis_z[4];        // w: the number of lamps
     float viewport[4];      // the view in scene texture coordinates
-    uint32_t lamps[8];      // the map lights to draw shafts for (VK_SHAFT_LAMPS)
+    uint32_t lamps[8];      // the map lights to draw shafts for (VK_SHAFT_LAMPS),
+                            // with their weight in the top 8 bits
 } vk_shafts_push_t;
 
 typedef struct {

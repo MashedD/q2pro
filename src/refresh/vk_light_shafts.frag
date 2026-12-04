@@ -10,10 +10,11 @@
 //   is held next to the eyes, so what hides a point from it hides the
 //   point from the camera too, and no rays are traced for it.
 // - by up to 8 lamps of the map, light entities or glowing surfaces such
-//   as light panels, picked on the CPU (vk_rt.c). Only the part of the
-//   line within their reach is followed. Each point takes one of them,
-//   chosen by how much it would give, and traces a ray to it, so that
-//   pillars, door frames and window bars cut the light into shafts.
+//   as light panels, picked on the CPU (vk_rt.c), which fades them in and
+//   out as they join and leave the 8. Only lamps whose reach the line
+//   crosses are followed, with points placed densest near each lamp; each
+//   point traces a ray to its lamp, so that pillars, door frames and
+//   window bars cut the light into shafts.
 //
 // The points move from pixel to pixel along the line, which turns the
 // steps into a grain. Drawn at a quarter of the size of the view, the
@@ -76,18 +77,19 @@ layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
 
 const int STEPS = 12;
-// points along the line lit by the lamps, each tracing one ray
-const int LAMP_STEPS = 6;
+// rays traced for the lamps of a pixel, shared among those whose reach
+// its line crosses (at least one each)
+const int LAMP_RAYS = 6;
 // lamps with this bit are glowing surfaces (VK_SHAFT_SURFACE)
 const uint SURFACE = 0x10000u;
 // how far the lamps' shafts are followed, and what the sky counts as
 const float LAMP_REACH = 1536.0;
 // how much the air scatters, per unit of distance, at strength 1
 const float DENSITY = 0.0016;
-// lamps are dimmer than the flashlight, and seen from the side
-const float LAMP_GAIN = 4.0;
-// how much of a lamp's reach its halo in the air takes
-const float HALO_REACH = 0.6;
+// how bright the lamps are in the air, and the radius of the core in
+// which their light stops growing
+const float LAMP_GAIN = 2.0;
+const float LAMP_CORE = 32.0;
 
 float trace_hit_distance(vec3 origin, vec3 direction, float max_distance)
 {
@@ -146,72 +148,90 @@ vec3 flashlight_shaft(vec3 eye, vec3 dir, float len, float jitter)
     return flashlight[2].rgb * energy * sum * step_len;
 }
 
-// what lamp k gives the point p, before shadows, with its color
-float lamp_amount(int k, vec3 p, out vec3 color, out vec3 to_light,
-                  out float distance_to_light)
-{
-    uint index = pc.lamps[k >> 2][k & 3];
-    vec4 origin_range;
+// Lamp k of the push: its position, reach and color scaled to a peak of
+// 1, and how bright it is (light style, the weight the CPU gave it as it
+// comes into or leaves the lamps picked, and its size)
+struct Lamp {
+    vec3 origin;
+    float reach;
+    vec3 color;
     float amount;
+    vec3 normal;    // a surface's front, or a spotlight's direction
+    float cone;     // a spotlight's cosine, -2 for none, 2 for a surface
+};
+
+Lamp get_lamp(int k)
+{
+    uint raw = pc.lamps[k >> 2][k & 3];
+    uint index = raw & 0xffffffu;
+    Lamp lamp;
     if (index >= SURFACE) {
         SurfaceLight light = lights[min(index - SURFACE, 63u)];
-        origin_range = light.origin_range;
-        color = light.color_strength.rgb;
-        amount = 1.0;
+        lamp.origin = light.origin_range.xyz;
+        lamp.reach = light.origin_range.w;
+        lamp.color = light.color_strength.rgb;
+        lamp.amount = 1.0;
+        lamp.normal = light.normal.xyz;
+        lamp.cone = 2.0;
     } else {
         MapLight light = map_lights[index];
-        origin_range = light.origin_range;
-        color = light.color_style.rgb;
-        amount = light.color_style.w;
+        lamp.origin = light.origin_range.xyz;
+        lamp.reach = light.origin_range.w;
+        lamp.color = light.color_style.rgb;
+        lamp.amount = light.color_style.w;
+        lamp.normal = light.spot.xyz;
+        lamp.cone = light.spot.w;
     }
-    vec3 delta = origin_range.xyz - p;
-    distance_to_light = max(length(delta), 1.0);
-    to_light = delta / distance_to_light;
-    float range = origin_range.w * HALO_REACH;
-    if (distance_to_light >= range)
-        return 0.0;
-    if (index >= SURFACE) {
-        // a surface shines only to its front, most of all straight out
-        amount *= max(dot(lights[min(index - SURFACE, 63u)].normal.xyz,
-                          -to_light), 0.0);
-    } else {
-        vec4 spot = map_lights[index].spot;
-        if (spot.w > -1.5 && dot(-to_light, spot.xyz) <= spot.w)
-            return 0.0;
-    }
-    // Falling off steeply, so that the light gathers around the lamp. A
-    // linear falloff over the whole reach, as the light compiler's lights
-    // have, filled a room lit by many panels with an even haze. Lamps
-    // reach as far as they are bright, so brighter ones give more as well
-    // as further.
-    float f = 1.0 - distance_to_light / range;
-    return LAMP_GAIN * f * f * f * amount * min(range / 200.0, 2.0) *
-        max(max(color.r, color.g), color.b);
+    float peak = max(max(lamp.color.r, lamp.color.g), lamp.color.b);
+    lamp.color /= max(peak, 0.001);
+    // brighter lamps reach further in the light compiler's units
+    lamp.amount *= peak * min(lamp.reach / 200.0, 2.0) *
+        float(raw >> 24) / 255.0;
+    return lamp;
 }
 
-// the map's lamps over the first len units of the line from eye
-vec3 lamp_shafts(vec3 eye, vec3 dir, float len, float jitter, float pick)
+// What a lamp gives a point at distance d in the direction to_light (from
+// the point to the lamp), before shadows. It falls off with the square of
+// the distance outside a small core, as light does, so that the light in
+// the air gathers around the lamp: falling off over the whole reach, the
+// halos of a room full of light panels joined into one haze, which
+// brightened and dimmed over the whole view as the camera moved. It still
+// goes to nothing at the reach.
+float lamp_falloff(Lamp lamp, float d, vec3 to_light)
+{
+    float edge = clamp(1.0 - d / lamp.reach, 0.0, 1.0);
+    float f = LAMP_CORE * LAMP_CORE / (d * d + LAMP_CORE * LAMP_CORE) *
+        edge * edge;
+    if (lamp.cone > 1.5)
+        // a surface shines only to its front, most of all straight out
+        f *= max(dot(lamp.normal, -to_light), 0.0);
+    else if (lamp.cone > -1.5 && dot(-to_light, lamp.normal) <= lamp.cone)
+        f = 0.0;
+    return f;
+}
+
+// The map's lamps over the first len units of the line from eye. For
+// each lamp whose reach the line crosses, points are placed by equal
+// angles as seen from the lamp (equiangular sampling): close to it, where
+// most of its light is, they are dense, and far off sparse, so that the
+// few rays traced give a smooth halo instead of grain.
+vec3 lamp_shafts(vec3 eye, vec3 dir, float len, float jitter)
 {
     int count = int(pc.axis_z.w + 0.5);
     float span = min(len, LAMP_REACH);
 
-    // Only the lamps whose light reaches the line, and only the part of
-    // the line in their reach: most pixels have none or one or two, and
-    // their points all fall where there is light to see.
     int near_lamps[8];
+    vec4 near_spans[8];     // where the line enters and leaves the reach,
+                            // how far along it passes closest, and how close
     int near_count = 0;
-    float first = span;
-    float last = 0.0;
     for (int k = 0; k < count && k < 8; k++) {
-        uint index = pc.lamps[k >> 2][k & 3];
-        vec4 origin_range = index >= SURFACE ?
-            lights[min(index - SURFACE, 63u)].origin_range :
-            map_lights[index].origin_range;
-        vec3 to_lamp = origin_range.xyz - eye;
+        Lamp lamp = get_lamp(k);
+        if (lamp.amount <= 0.0)
+            continue;
+        vec3 to_lamp = lamp.origin - eye;
         float along = dot(to_lamp, dir);
-        float off2 = dot(to_lamp, to_lamp) - along * along;
-        float reach = origin_range.w * HALO_REACH;
-        float range2 = reach * reach;
+        float off2 = max(dot(to_lamp, to_lamp) - along * along, 0.0);
+        float range2 = lamp.reach * lamp.reach;
         if (off2 >= range2)
             continue;
         float half_chord = sqrt(range2 - off2);
@@ -219,48 +239,45 @@ vec3 lamp_shafts(vec3 eye, vec3 dir, float len, float jitter, float pick)
         float leave = min(along + half_chord, span);
         if (enter >= leave)
             continue;
-        near_lamps[near_count++] = k;
-        first = min(first, enter);
-        last = max(last, leave);
+        near_lamps[near_count] = k;
+        near_spans[near_count] = vec4(enter, leave, along,
+                                      max(sqrt(off2), 1.0));
+        near_count++;
     }
     if (near_count == 0)
         return vec3(0.0);
 
-    float step_len = (last - first) / float(LAMP_STEPS);
+    int per_lamp = max(1, LAMP_RAYS / near_count);
     vec3 sum = vec3(0.0);
-    for (int i = 0; i < LAMP_STEPS; i++) {
-        vec3 p = eye + dir * (first + (float(i) + jitter) * step_len);
-        float amounts[8];
-        vec3 colors[8];
-        vec3 directions[8];
-        float distances[8];
-        float total = 0.0;
-        for (int a = 0; a < near_count; a++) {
-            amounts[a] = lamp_amount(near_lamps[a], p, colors[a], directions[a],
-                                     distances[a]);
-            total += amounts[a];
-        }
-        if (total < 0.0005)
+    for (int n = 0; n < near_count; n++) {
+        Lamp lamp = get_lamp(near_lamps[n]);
+        vec4 s = near_spans[n];
+        float theta_a = atan(s.x - s.z, s.w);
+        float theta_b = atan(s.y - s.z, s.w);
+        float width = theta_b - theta_a;
+        if (width <= 0.0001)
             continue;
-
-        // one of them, as likely as what it gives
-        float r = fract(pick + float(i) * 0.6180340) * total;
-        int chosen = 0;
-        for (int a = 0; a < near_count; a++) {
-            chosen = a;
-            r -= amounts[a];
-            if (r < 0.0 && amounts[a] > 0.0)
-                break;
+        for (int j = 0; j < per_lamp; j++) {
+            float u = (float(j) + fract(jitter + float(n) * 0.6180340)) /
+                float(per_lamp);
+            float x = s.w * tan(mix(theta_a, theta_b, u));
+            vec3 p = eye + dir * (s.z + x);
+            vec3 delta = lamp.origin - p;
+            float d = max(length(delta), 1.0);
+            vec3 to_light = delta / d;
+            float f = lamp_falloff(lamp, d, to_light);
+            if (f <= 0.0)
+                continue;
+            // the lamp itself often sits in its fixture
+            if (trace_hit_distance(p, to_light, d - 8.0) >= 0.0)
+                continue;
+            // divided by how likely the point was to be picked
+            float pdf = s.w / (width * (s.w * s.w + x * x));
+            sum += lamp.color * (lamp.amount * f / pdf / float(per_lamp)) *
+                phase(dot(to_light, -dir));
         }
-        // the lamp itself often sits in its fixture
-        if (trace_hit_distance(p, directions[chosen],
-                               distances[chosen] - 8.0) >= 0.0)
-            continue;
-        vec3 color = colors[chosen];
-        sum += color / max(max(color.r, color.g), max(color.b, 0.001)) *
-            total * phase(dot(directions[chosen], -dir));
     }
-    return sum * step_len;
+    return sum * LAMP_GAIN;
 }
 
 void main()
@@ -294,16 +311,13 @@ void main()
             return;
     }
 
-    // interleaved gradient noise: where the points fall along the line,
-    // and which lamp they pick
+    // interleaved gradient noise: where the points fall along the line
     vec2 pixel = gl_FragCoord.xy;
     float jitter = fract(52.9829189 * fract(dot(pixel,
                                                 vec2(0.06711056, 0.00583715))));
-    float pick = fract(52.9829189 * fract(dot(pixel + vec2(17.0, 5.0),
-                                              vec2(0.06711056, 0.00583715))));
 
     vec3 light = flashlight_shaft(eye, dir, len, jitter) +
-                 lamp_shafts(eye, dir, len, jitter, pick);
+                 lamp_shafts(eye, dir, len, jitter);
     light *= DENSITY * pc.origin.w;
     // the most it adds, so that a view down a row of lamps is not washed out
     float luma = dot(light, vec3(0.2126, 0.7152, 0.0722));
