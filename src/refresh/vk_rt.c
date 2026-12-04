@@ -1649,7 +1649,11 @@ static void vk_update_rt_map_lights(const refdef_t *fd,
     slot->map_light_strength = strength;
     slot->map_light_shadows = vk_rt_map_shadows ?
         Cvar_ClampValue(vk_rt_map_shadows, 0.0f, 1.0f) : 0.0f;
-    if (strength <= 0.0f || !fd || (fd->rdflags & RDF_NOWORLDMODEL))
+    // light shafts (vk_rt_light_shafts) read the lights without them
+    // lighting the world
+    bool shafts = vk_rt_light_shafts && vk_rt_light_shafts->value > 0.0f;
+    if ((strength <= 0.0f && !shafts) || !fd ||
+        (fd->rdflags & RDF_NOWORLDMODEL))
         return;
 
     uint32_t count = min(vk.world.map_light_count, VK_RT_MAX_MAP_LIGHTS);
@@ -1664,7 +1668,82 @@ static void vk_update_rt_map_lights(const refdef_t *fd,
         VectorCopy(light->spot_dir, out[2]);
         out[2][3] = light->spot_cos;
     }
-    slot->map_light_count = (float)count;
+    if (strength > 0.0f)
+        slot->map_light_count = (float)count;
+}
+
+// Keeps the VK_SHAFT_LAMPS lamps with the highest score.
+static void vk_rt_keep_shaft_lamp(uint32_t lamps[VK_SHAFT_LAMPS],
+                                  float scores[VK_SHAFT_LAMPS],
+                                  uint32_t *count, uint32_t lamp, float score)
+{
+    uint32_t index = *count;
+    if (*count == VK_SHAFT_LAMPS) {
+        index = 0;
+        for (uint32_t j = 1; j < *count; j++)
+            if (scores[j] < scores[index])
+                index = j;
+        if (scores[index] >= score)
+            return;
+    } else {
+        (*count)++;
+    }
+    scores[index] = score;
+    lamps[index] = lamp;
+}
+
+// How much a lamp at origin reaching range is worth a shaft for the view,
+// or 0 when its light cannot reach the line of sight: brighter, nearer and
+// more in front of the camera is better.
+static float vk_rt_shaft_lamp_score(const refdef_t *fd, const vec3_t forward,
+                                    const vec3_t origin, float range)
+{
+    vec3_t delta;
+    VectorSubtract(origin, fd->vieworg, delta);
+    float distance = VectorLength(delta);
+    float ahead = DotProduct(delta, forward);
+    if (range <= 0.0f || distance > range + 1536.0f || ahead < -range)
+        return 0.0f;
+    float facing = distance > 1.0f ? ahead / distance : 1.0f;
+    return range * (0.6f + 0.4f * max(facing, 0.0f)) /
+        max(distance, range * 0.5f);
+}
+
+// The lamps that light shafts (vk_rt_light_shafts) are drawn for, of the
+// map's light entities and of its glowing surfaces (VK_SHAFT_SURFACE set),
+// those that give the most where the camera is looking. Returns how many.
+uint32_t vk_rt_pick_shaft_lamps(const refdef_t *fd,
+                                uint32_t lamps[VK_SHAFT_LAMPS])
+{
+    float scores[VK_SHAFT_LAMPS];
+    uint32_t count = 0;
+    vec3_t forward;
+
+    if (!fd || (fd->rdflags & RDF_NOWORLDMODEL))
+        return 0;
+    AngleVectors(fd->viewangles, forward, NULL, NULL);
+
+    uint32_t total = vk.world.map_lights ?
+        min(vk.world.map_light_count, VK_RT_MAX_MAP_LIGHTS) : 0;
+    for (uint32_t i = 0; i < total; i++) {
+        const vk_rt_map_light_t *light = &vk.world.map_lights[i];
+        float style = fd->lightstyles ?
+            fd->lightstyles[light->style].white : 1.0f;
+        float score = style * vk_rt_shaft_lamp_score(fd, forward,
+            light->origin, light->intensity);
+        if (score > 0.0f)
+            vk_rt_keep_shaft_lamp(lamps, scores, &count, i, score);
+    }
+
+    for (uint32_t i = 0; i < vk.world.surface_light_count; i++) {
+        const vk_surface_light_t *light = &vk.world.surface_lights[i];
+        float score = vk_rt_shaft_lamp_score(fd, forward, light->origin,
+                                             light->range);
+        if (score > 0.0f)
+            vk_rt_keep_shaft_lamp(lamps, scores, &count,
+                                  i | VK_SHAFT_SURFACE, score);
+    }
+    return count;
 }
 
 // The flashlight (vk_rt_flashlight): a spotlight held a little to the right

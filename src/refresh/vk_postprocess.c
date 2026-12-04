@@ -242,6 +242,70 @@ bool vk_contact_enabled_for_frame(void)
         vk.scene_texture.image && vk_create_contact_target();
 }
 
+#if USE_VULKAN_RAYTRACING
+// Light shafts in the air, made the first time they are needed, at a
+// quarter of the size of the view: they are soft, and the rays they trace
+// cost too much for every pixel (6 ms at 2560x1440 on a Radeon RX 6500M
+// at half the size).
+static bool vk_create_shafts_target(void)
+{
+    static bool warned;
+
+    if (vk.shafts_framebuffer)
+        return true;
+    if (warned)
+        return false;
+
+    if (!vk_create_color_target(&vk.shafts_texture,
+                                VK_SHAFTS_SIZE(vk.scene_texture.width),
+                                VK_SHAFTS_SIZE(vk.scene_texture.height),
+                                vk.swapchain_format, 0))
+        goto fail;
+    vk_update_texture_descriptor_with_sampler(&vk.shafts_texture,
+                                              vk.postprocess_sampler);
+    vk.shafts_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VkFramebufferCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
+        .renderPass = vk.bloom_render_pass,
+        .attachmentCount = 1,
+        .pAttachments = &vk.shafts_texture.view,
+        .width = vk.shafts_texture.width,
+        .height = vk.shafts_texture.height,
+        .layers = 1,
+    };
+    VkResult result = vk.CreateFramebuffer(vk.device, &info, NULL,
+                                           &vk.shafts_framebuffer);
+    if (result == VK_SUCCESS)
+        return true;
+    vk_fail_result("vkCreateFramebuffer(light shafts)", result);
+    vk_destroy_texture_resource(&vk.shafts_texture);
+    vk.shafts_framebuffer = VK_NULL_HANDLE;
+
+fail:
+    Com_WPrintf("Vulkan light shafts are off: %s\n", Com_GetLastError());
+    warned = true;
+    return false;
+}
+#endif
+
+// Light shafts (vk_rt_light_shafts) read the depth buffer like the
+// reflections do (MSAA off), and trace rays to the lamps, so they need the
+// world drawn with ray queries, whose lights and flashlight they use.
+bool vk_shafts_enabled_for_frame(void)
+{
+#if USE_VULKAN_RAYTRACING
+    return vk_rt_light_shafts && vk_rt_light_shafts->value > 0.0f &&
+        vk.fd_valid && !(vk.fd.rdflags & RDF_NOWORLDMODEL) &&
+        vk.ssr_ready && vk.shafts_pipeline && vk.shafts_add_pipeline &&
+        vk.rt_descriptor_set &&
+        vk_world_rt_lighting() && vk.scene_framebuffer &&
+        vk.scene_texture.image && vk_create_shafts_target();
+#else
+    return false;
+#endif
+}
+
 bool vk_ssr_enabled_for_frame(void)
 {
 #if USE_VULKAN_RAYTRACING
@@ -535,6 +599,13 @@ void vk_composite_scene_texture(void)
         const vec4_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
         vk_draw_refdef_texture(vk.texture_pipeline, &vk.contact_texture, white);
     }
+
+    // light in the air, added over the view
+    if (vk.frame_shafts) {
+        const vec4_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
+        vk_draw_refdef_texture(vk.shafts_add_pipeline, &vk.shafts_texture,
+                               white);
+    }
 }
 
 void vk_draw_fullscreen_texture_sized(VkPipeline pipeline,
@@ -773,6 +844,83 @@ static void vk_render_contact_shadows(void)
                         VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
 }
 
+static void vk_render_light_shafts(void)
+{
+#if USE_VULKAN_RAYTRACING
+    if (!vk.frame_shafts)
+        return;
+
+    VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
+    if (vk.render_pass_active) {
+        vk.CmdEndRenderPass(cmd);
+        vk.render_pass_active = false;
+    }
+    // the SSR descriptor set has the scene in binding 0, which has to be
+    // in a readable layout although the shader leaves it alone
+    vk_transition_scene(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_SHADER_READ_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_color_target(cmd, &vk.bloom_source_texture,
+                               &vk.bloom_source_layout,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_depth(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_SHADER_READ_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_color_target(cmd, &vk.shafts_texture, &vk.shafts_layout,
+                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+
+    const VkClearColorValue clear = { .float32 = { 0, 0, 0, 0 } };
+    vk_begin_render_pass_sized(vk.bloom_render_pass, vk.shafts_framebuffer,
+                               clear, max(vk.shafts_texture.width, 1),
+                               max(vk.shafts_texture.height, 1));
+
+    mat4_t proj, view;
+    vk_projection_matrix(proj, vk.fd.fov_x, vk.fd.fov_y, vk.fd.rdflags);
+    vk_view_matrix(view, &vk.fd);
+    float sw = max((float)vk.swapchain_extent.width, 1.0f);
+    float sh = max((float)vk.swapchain_extent.height, 1.0f);
+    vk_shafts_push_t push = {
+        .projection = { proj[0], proj[5], proj[10], proj[14] },
+        .origin = { vk.fd.vieworg[0], vk.fd.vieworg[1], vk.fd.vieworg[2],
+                    Cvar_ClampValue(vk_rt_light_shafts, 0.0f, 1.0f) },
+        // the rows of the view matrix: the view's axes in the world
+        .axis_x = { view[0], view[4], view[8], 0.0f },
+        .axis_y = { view[1], view[5], view[9], 0.0f },
+        .axis_z = { view[2], view[6], view[10], 0.0f },
+        .viewport = { vk.fd.x / sw, vk.fd.y / sh,
+                      vk.fd.width / sw, vk.fd.height / sh },
+    };
+    push.axis_z[3] = vk_rt_pick_shaft_lamps(&vk.fd, push.lamps);
+
+    vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                       vk.shafts_pipeline);
+    vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                             vk.shafts_pipeline_layout, 0, 1,
+                             &vk.ssr_descriptor_set, 0, NULL);
+    vk_bind_rt_descriptor(cmd, vk.shafts_pipeline_layout, 1);
+    vk.CmdPushConstants(cmd, vk.shafts_pipeline_layout,
+                        VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+    vk.CmdDraw(cmd, 6, 1, 0, 0);
+    c.trisDrawn += 2;
+    vk.CmdEndRenderPass(cmd);
+    vk.render_pass_active = false;
+    vk_reset_bind_cache();
+    vk_transition_color_target(cmd, &vk.shafts_texture, &vk.shafts_layout,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_depth(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
+#endif
+}
+
 static void vk_composite_ssr(void)
 {
     if (!vk.frame_ssr)
@@ -790,7 +938,8 @@ static void vk_composite_ssr(void)
 void vk_finish_postprocess_scene(void)
 {
     if (!vk.frame_bloom && !vk.frame_waterwarp && !vk.frame_ssr &&
-        !vk.frame_heathaze && !vk.frame_refraction && !vk.frame_contact)
+        !vk.frame_heathaze && !vk.frame_refraction && !vk.frame_contact &&
+        !vk.frame_shafts)
         return;
 
     VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
@@ -800,6 +949,7 @@ void vk_finish_postprocess_scene(void)
     // reflect, and the resolve target holds a previous frame's.
     vk.frame_ssr = vk.frame_ssr && vk.fd_valid;
     vk.frame_contact = vk.frame_contact && vk.fd_valid;
+    vk.frame_shafts = vk.frame_shafts && vk.fd_valid;
 
     // Entities that only feed bloom are drawn while the scene pass is still
     // open. Screen-space reflections end that pass, and drawing them later
@@ -813,6 +963,7 @@ void vk_finish_postprocess_scene(void)
 
     vk_render_ssr();
     vk_render_contact_shadows();
+    vk_render_light_shafts();
     vk_render_heat_haze_depth();
 
     if (bloom) {
@@ -949,6 +1100,7 @@ void vk_finish_postprocess_scene(void)
     vk.frame_heathaze = false;
     vk.frame_refraction = false;
     vk.frame_contact = false;
+    vk.frame_shafts = false;
     vk.frame_ssr = false;
 }
 

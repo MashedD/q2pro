@@ -401,6 +401,18 @@ typedef struct {
     float viewport[4];  // the view in scene texture coordinates
 } vk_contact_push_t;
 
+// vk_light_shafts.frag, drawn at a quarter of the size of the view
+#define VK_SHAFTS_SIZE(x)   (((x) + 3) / 4)
+typedef struct {
+    float projection[4];    // P00, P11, P22, P32
+    float origin[4];        // the view origin, strength
+    float axis_x[4];        // the view's x, y and z axes in the world
+    float axis_y[4];
+    float axis_z[4];        // w: the number of lamps
+    float viewport[4];      // the view in scene texture coordinates
+    uint32_t lamps[8];      // the map lights to draw shafts for (VK_SHAFT_LAMPS)
+} vk_shafts_push_t;
+
 typedef struct {
     mat4_t mvp;
     float color[4];
@@ -683,6 +695,9 @@ typedef struct {
     VkPipelineLayout rt_contact_pipeline_layout;
     VkRenderPass rt_contact_render_pass;
     VkPipeline rt_contact_pipeline;
+    // light shafts (vk_rt_light_shafts): the SSR set and this one
+    VkPipelineLayout shafts_pipeline_layout;
+    VkPipeline shafts_pipeline;
     vk_acceleration_structure_t rt_tlas;
     vk_buffer_t rt_instance_buffer;
     vk_buffer_t rt_capsule_buffer;
@@ -710,6 +725,7 @@ typedef struct {
     VkPipeline bloom_downscale_pipeline;
     VkPipeline bloom_blur_pipeline;
     VkPipeline bloom_add_pipeline;
+    VkPipeline shafts_add_pipeline;    // light shafts, blurred
     VkPipeline ssr_pipeline;
     VkPipeline ssr_resolve_pipeline;
     VkPipeline color3d_pipeline;
@@ -781,6 +797,7 @@ typedef struct {
     VkFramebuffer scene_framebuffer;
     VkFramebuffer contact_framebuffer;
     VkFramebuffer haze_framebuffer;
+    VkFramebuffer shafts_framebuffer;
     VkFramebuffer bloom_framebuffer;
     VkFramebuffer blur_framebuffer;
     VkFramebuffer ssr_framebuffer;
@@ -796,6 +813,7 @@ typedef struct {
     VkImageLayout refraction_layout;
     VkImageLayout contact_layout;
     VkImageLayout haze_layout;
+    VkImageLayout shafts_layout;
     VkCommandBuffer *command_buffers;
     uint32_t swapchain_image_count;
     unsigned swapchain_retry_time;
@@ -826,6 +844,7 @@ typedef struct {
     bool frame_heathaze;
     bool frame_refraction;
     bool frame_contact;
+    bool frame_shafts;      // vk_rt_light_shafts
     bool frame_haze_depth;  // vk.haze_texture holds this frame's scene
     bool frame_ssr;
     bool ssr_ready;
@@ -845,6 +864,7 @@ typedef struct {
     vk_texture_t refraction_texture;
     vk_texture_t contact_texture;
     vk_texture_t haze_texture;     // the scene with distance in alpha
+    vk_texture_t shafts_texture;   // light shafts, a quarter of the size
     vk_texture_t particle_texture;
     vk_texture_t beam_texture;
     vk_texture_t shockwave_texture;
@@ -997,6 +1017,7 @@ extern cvar_t *vk_rt_rail_light;
 extern cvar_t *vk_rt_map_lights;
 extern cvar_t *vk_rt_contact_rays;
 extern cvar_t *vk_rt_flashlight;
+extern cvar_t *vk_rt_light_shafts;
 extern cvar_t *vk_rt_map_shadows;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;
@@ -1209,6 +1230,7 @@ bool vk_waterwarp_enabled_for_frame(void);
 bool vk_heathaze_enabled_for_frame(void);
 bool vk_refraction_enabled_for_frame(void);
 bool vk_contact_enabled_for_frame(void);
+bool vk_shafts_enabled_for_frame(void);
 bool vk_world_rt_contact_shadows(void);
 float vk_world_baked_contact_shadows(void);
 bool vk_world_rt_lighting(void);
@@ -1243,6 +1265,10 @@ bool vk_rt_flashlight_light(const refdef_t *fd, vec3_t origin,
 void vk_rt_flashlight_point(const refdef_t *fd, const vec3_t point,
                             vec3_t color);
 void vk_load_rt_map_lights(const bsp_t *bsp);
+#define VK_SHAFT_LAMPS  8
+#define VK_SHAFT_SURFACE    0x10000u    // a glowing surface, not a light
+uint32_t vk_rt_pick_shaft_lamps(const refdef_t *fd,
+                                uint32_t lamps[VK_SHAFT_LAMPS]);
 void vk_free_rt_map_lights(void);
 void vk_bind_rt_descriptor(VkCommandBuffer cmd, VkPipelineLayout layout,
                            uint32_t set_index);

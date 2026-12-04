@@ -166,6 +166,8 @@ begin rt_lighting
         "map lights (dark look)" vk_rt_map_lights 0 1 0.05
     range --status "With map lights: sharp shadows of walls, ledges and grates from the map's lights" \
         "map light shadows" vk_rt_map_shadows 0 1 0.05
+    range --status "Light seen in the air: the flashlight's beam and shafts around lamps" \
+        "light shafts" vk_rt_light_shafts 0 1 0.05
     range --status "Animated rings of light around strong dynamic lights" \
         "dynamic light ripples" vk_rt_light_ripples 0 1 0.05
     range --status "Fade time in seconds for bright short-lived lights" \

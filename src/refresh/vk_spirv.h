@@ -83,6 +83,10 @@ static const uint32_t vk_heathaze_depth_frag_spv[] =
 #include "vk_heathaze_depth_frag_spv.h"
 ;
 
+static const uint32_t vk_shafts_add_frag_spv[] =
+#include "vk_shafts_add_frag_spv.h"
+;
+
 static const uint32_t vk_color3d_vert_spv[] =
 #include "vk_color3d_vert_spv.h"
 ;
@@ -132,6 +136,10 @@ static const uint32_t vk_rt_ao_bake_frag_spv[] =
 ;
 static const uint32_t vk_rt_contact_bake_frag_spv[] =
 #include "vk_rt_contact_bake_frag_spv.h"
+;
+
+static const uint32_t vk_light_shafts_frag_spv[] =
+#include "vk_light_shafts_frag_spv.h"
 ;
 static const uint32_t vk_world_lit_rt_frag_spv[] =
 #include "vk_world_lit_rt_frag_spv.h"

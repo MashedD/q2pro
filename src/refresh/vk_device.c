@@ -949,6 +949,33 @@ bool vk_create_frame_resources(void)
         }
     }
 
+#if USE_VULKAN_RAYTRACING
+    // light shafts read the depth buffer through the SSR set and trace
+    // rays through the ray-query set
+    if (vk.ssr_set_layout && vk.raytracing_active && vk.rt_set_layout) {
+        VkDescriptorSetLayout shafts_sets[2] = {
+            vk.ssr_set_layout, vk.rt_set_layout
+        };
+        VkPushConstantRange shafts_push_range = {
+            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+            .size = sizeof(vk_shafts_push_t),
+        };
+        VkPipelineLayoutCreateInfo shafts_layout_info = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            .setLayoutCount = q_countof(shafts_sets),
+            .pSetLayouts = shafts_sets,
+            .pushConstantRangeCount = 1,
+            .pPushConstantRanges = &shafts_push_range,
+        };
+        result = vk.CreatePipelineLayout(vk.device, &shafts_layout_info,
+                                         NULL, &vk.shafts_pipeline_layout);
+        if (result != VK_SUCCESS) {
+            Com_WPrintf("Couldn't create Vulkan light shaft pipeline layout; light shafts will be disabled\n");
+            vk.shafts_pipeline_layout = VK_NULL_HANDLE;
+        }
+    }
+#endif
+
     VkCommandPoolCreateInfo pool_info = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
@@ -1139,6 +1166,12 @@ void vk_destroy_swapchain(void)
         vk.DestroyPipeline(vk.device, vk.heathaze_depth_pipeline, NULL);
         vk.heathaze_depth_pipeline = VK_NULL_HANDLE;
     }
+#if USE_VULKAN_RAYTRACING
+    if (vk.shafts_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.shafts_pipeline, NULL);
+        vk.shafts_pipeline = VK_NULL_HANDLE;
+    }
+#endif
 
     if (vk.bloom_downscale_pipeline) {
         vk.DestroyPipeline(vk.device, vk.bloom_downscale_pipeline, NULL);
@@ -1153,6 +1186,10 @@ void vk_destroy_swapchain(void)
     if (vk.bloom_add_pipeline) {
         vk.DestroyPipeline(vk.device, vk.bloom_add_pipeline, NULL);
         vk.bloom_add_pipeline = VK_NULL_HANDLE;
+    }
+    if (vk.shafts_add_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.shafts_add_pipeline, NULL);
+        vk.shafts_add_pipeline = VK_NULL_HANDLE;
     }
     if (vk.ssr_pipeline) {
         vk.DestroyPipeline(vk.device, vk.ssr_pipeline, NULL);
@@ -1392,6 +1429,10 @@ void vk_destroy_swapchain(void)
         vk.DestroyFramebuffer(vk.device, vk.haze_framebuffer, NULL);
         vk.haze_framebuffer = VK_NULL_HANDLE;
     }
+    if (vk.shafts_framebuffer) {
+        vk.DestroyFramebuffer(vk.device, vk.shafts_framebuffer, NULL);
+        vk.shafts_framebuffer = VK_NULL_HANDLE;
+    }
     if (vk.ssr_framebuffer) {
         vk.DestroyFramebuffer(vk.device, vk.ssr_framebuffer, NULL);
         vk.ssr_framebuffer = VK_NULL_HANDLE;
@@ -1409,6 +1450,7 @@ void vk_destroy_swapchain(void)
     vk_destroy_texture_resource(&vk.refraction_texture);
     vk_destroy_texture_resource(&vk.contact_texture);
     vk_destroy_texture_resource(&vk.haze_texture);
+    vk_destroy_texture_resource(&vk.shafts_texture);
     vk_destroy_texture_resource(&vk.blur_texture);
     vk.scene_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.bloom_source_layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1418,6 +1460,7 @@ void vk_destroy_swapchain(void)
     vk.refraction_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.contact_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.haze_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    vk.shafts_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.ssr_resolve_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.ssr_ready = false;
@@ -2221,6 +2264,12 @@ bool vk_create_swapchain(int width, int height)
         !vk_create_texture_pipeline_ex(&vk.bloom_add_pipeline,
                                        vk_tex_frag_spv,
                                        sizeof(vk_tex_frag_spv),
+                                       true,
+                                       vk.swapchain_extent,
+                                       false) ||
+        !vk_create_texture_pipeline_ex(&vk.shafts_add_pipeline,
+                                       vk_shafts_add_frag_spv,
+                                       sizeof(vk_shafts_add_frag_spv),
                                        true,
                                        vk.swapchain_extent,
                                        false) ||

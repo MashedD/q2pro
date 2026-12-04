@@ -6,6 +6,13 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `vk_rt_light_shafts` shows light in the air in the Vulkan renderer with
+  ray tracing: the flashlight's beam, and the light around lamps and
+  glowing panels, cut into shafts by what stands in the way. The
+  Ray-Traced Lighting menu has a "light shafts" entry.
+
 ## [1.8.0] - 2026-12-04
 
 ### Added
