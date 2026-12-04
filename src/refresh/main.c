@@ -803,6 +803,12 @@ static void GL_DrawHeatHaze(bool bloom)
         GL_ForceTexture(TMU_LIGHTMAP, TEXNUM_PP_BLUR_0);
         bits |= GLS_BLOOM_OUTPUT;
     }
+    GL_ForceTexture(TMU_GLOWMAP, TEXNUM_PP_DEPTH);
+
+    // the projection of GL_Frustum(), for the depth buffer value of a
+    // distance along the view
+    float znear = gl_znear->value;
+    float zfar = gl_static.world.size * 2;
 
     for (int i = 0; i < gl_haze_count; i++) {
         const haze_source_t *src = &gl_haze_sources[i];
@@ -826,6 +832,11 @@ static void GL_DrawHeatHaze(bool bloom)
         gls.u_block.w_amp[1] = src->seed;
         gls.u_block.w_phase[0] = plume ? 0 : 1;
         gls.u_block.w_phase[1] = 0;
+        if (src->front > znear) {
+            float ndc = (zfar + znear) / (zfar - znear) -
+                2 * zfar * znear / ((zfar - znear) * src->front);
+            gls.u_block.w_phase[1] = Q_clipf(ndc * 0.5f + 0.5f, 0, 1);
+        }
         gls.u_block.time = glr.fd.time;
 
         float x = glr.fd.x + u0 * glr.fd.width;

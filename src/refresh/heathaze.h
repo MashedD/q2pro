@@ -16,6 +16,10 @@ typedef struct {
     float       center[2];
     float       radius[2];
     float       strength;   // 0 to 1, already scaled by gl_heathaze
+    // Where the hot air starts, as a distance along the view direction:
+    // what is drawn nearer than this stands in front of it and is not
+    // distorted.
+    float       front;
     float       seed;       // so neighbouring sources don't move together
     haze_kind_t kind;
 } haze_source_t;

@@ -631,6 +631,8 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
         GLSL(uniform sampler2D u_texture;)
         if (bits & GLS_BLOOM_OUTPUT)
             GLSL(uniform sampler2D u_bloom;)
+        if (bits & GLS_HEAT_HAZE)
+            GLSL(uniform sampler2D u_depth;)
     }
 
     if (bits & GLS_SKY_MASK)
@@ -728,6 +730,10 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
         // strength and seed, w_phase.x 1 for a round source, 0 for a plume
         // rising from lava. The shimmer fades to nothing at the edges of
         // the rectangle, so it blends into the scene drawn under it.
+        // w_phase.y is the depth buffer value where the hot air starts:
+        // what is drawn nearer stands in front of it, and is neither
+        // distorted nor pulled into what is distorted beside it. 0 when
+        // the depth buffer can't be read.
         if (bits & GLS_HEAT_HAZE) {
             GLSL({
                 vec2 hz = (tc - u_fog_color.xy) / u_fog_color.zw;
@@ -743,7 +749,11 @@ static void write_fragment_shader(sizebuf_t *buf, glStateBits_t bits)
                 vec2 wobble = vec2(
                     sin(hz.y * 9.0 - u_time * 7.0 + seed + sin(hz.x * 5.0 + u_time * 2.3)),
                     cos(hz.y * 7.0 - u_time * 5.5 + hz.x * 6.0 + seed * 1.7));
+                vec2 tc0 = tc;
+                mask *= step(w_phase.y, texture(u_depth, tc0).r);
                 tc += wobble * u_fog_color.zw * 0.07 * w_amp.x * mask;
+                if (texture(u_depth, tc).r < w_phase.y)
+                    tc = tc0;
             })
         }
 
@@ -1105,6 +1115,8 @@ static GLuint create_and_use_program(glStateBits_t bits)
         bind_texture_unit(program, "u_texture", TMU_TEXTURE);
         if (bits & GLS_BLOOM_OUTPUT)
             bind_texture_unit(program, "u_bloom", TMU_LIGHTMAP);
+        if (bits & GLS_HEAT_HAZE)
+            bind_texture_unit(program, "u_depth", TMU_GLOWMAP);
     }
 
     if (bits & GLS_LIGHTMAP_ENABLE)

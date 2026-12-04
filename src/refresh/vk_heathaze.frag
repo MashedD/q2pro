@@ -4,6 +4,12 @@
 // source through a moving distortion, the same as GLS_HEAT_HAZE in the
 // OpenGL renderer's shader.c. The rectangle covers the source; the shimmer
 // fades to nothing at its edges, so it blends into the view under it.
+//
+// With vk_heathaze_depth.frag the texture has each pixel's distance in
+// alpha, and front says where the hot air starts, in the same units. What
+// is nearer stands in front of the air: it is not distorted, and pixels
+// beside it do not pull it in. front is 0 when the depth buffer can't be
+// read, and then everything is distorted.
 
 layout(set = 0, binding = 0) uniform sampler2D tex_sampler;
 
@@ -11,6 +17,7 @@ layout(push_constant) uniform Push {
     vec4 rect;
     vec4 color;     // time, strength, seed, 1 for round or 0 for a plume
     vec2 screen;
+    vec2 front;     // x: where the hot air starts
     vec4 uv;
     vec4 source;    // center and radius in scene texture coordinates
 } pc;
@@ -35,8 +42,14 @@ void main()
     vec2 wobble = vec2(
         sin(hz.y * 9.0 - t * 7.0 + seed + sin(hz.x * 5.0 + t * 2.3)),
         cos(hz.y * 7.0 - t * 5.5 + hz.x * 6.0 + seed * 1.7));
+    vec4 here = texture(tex_sampler, v_uv);
+    float front = pc.front.x;
+    mask *= step(front, here.a);
     // texture y runs down, so the vertical wobble flips
     vec2 tc = v_uv + wobble * vec2(1.0, -1.0) * pc.source.zw * 0.07 *
         pc.color.y * mask;
-    out_color = vec4(texture(tex_sampler, tc).rgb, 1.0);
+    vec4 there = texture(tex_sampler, tc);
+    if (there.a < front)
+        there = here;
+    out_color = vec4(there.rgb, 1.0);
 }

@@ -706,6 +706,7 @@ typedef struct {
     VkPipeline heathaze_pipeline;
     VkPipeline refraction_pipeline;
     VkPipeline contact_pipeline;
+    VkPipeline heathaze_depth_pipeline;
     VkPipeline bloom_downscale_pipeline;
     VkPipeline bloom_blur_pipeline;
     VkPipeline bloom_add_pipeline;
@@ -779,6 +780,7 @@ typedef struct {
     VkFence *image_fences;
     VkFramebuffer scene_framebuffer;
     VkFramebuffer contact_framebuffer;
+    VkFramebuffer haze_framebuffer;
     VkFramebuffer bloom_framebuffer;
     VkFramebuffer blur_framebuffer;
     VkFramebuffer ssr_framebuffer;
@@ -793,6 +795,7 @@ typedef struct {
     VkImageLayout ssr_resolve_layout;
     VkImageLayout refraction_layout;
     VkImageLayout contact_layout;
+    VkImageLayout haze_layout;
     VkCommandBuffer *command_buffers;
     uint32_t swapchain_image_count;
     unsigned swapchain_retry_time;
@@ -823,6 +826,7 @@ typedef struct {
     bool frame_heathaze;
     bool frame_refraction;
     bool frame_contact;
+    bool frame_haze_depth;  // vk.haze_texture holds this frame's scene
     bool frame_ssr;
     bool ssr_ready;
     float scale;
@@ -840,6 +844,7 @@ typedef struct {
     vk_texture_t ssr_resolve_texture;
     vk_texture_t refraction_texture;
     vk_texture_t contact_texture;
+    vk_texture_t haze_texture;     // the scene with distance in alpha
     vk_texture_t particle_texture;
     vk_texture_t beam_texture;
     vk_texture_t shockwave_texture;
