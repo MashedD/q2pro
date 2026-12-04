@@ -85,7 +85,9 @@ const float LAMP_REACH = 1536.0;
 // how much the air scatters, per unit of distance, at strength 1
 const float DENSITY = 0.0016;
 // lamps are dimmer than the flashlight, and seen from the side
-const float LAMP_GAIN = 1.5;
+const float LAMP_GAIN = 4.0;
+// how much of a lamp's reach its halo in the air takes
+const float HALO_REACH = 0.6;
 
 float trace_hit_distance(vec3 origin, vec3 direction, float max_distance)
 {
@@ -165,7 +167,7 @@ float lamp_amount(int k, vec3 p, out vec3 color, out vec3 to_light,
     vec3 delta = origin_range.xyz - p;
     distance_to_light = max(length(delta), 1.0);
     to_light = delta / distance_to_light;
-    float range = origin_range.w;
+    float range = origin_range.w * HALO_REACH;
     if (distance_to_light >= range)
         return 0.0;
     if (index >= SURFACE) {
@@ -177,11 +179,13 @@ float lamp_amount(int k, vec3 p, out vec3 color, out vec3 to_light,
         if (spot.w > -1.5 && dot(-to_light, spot.xyz) <= spot.w)
             return 0.0;
     }
-    // falling off over the reach as the light compiler's lights do; they
-    // reach as far as they are bright, so brighter lamps give more as well
-    // as further
+    // Falling off steeply, so that the light gathers around the lamp. A
+    // linear falloff over the whole reach, as the light compiler's lights
+    // have, filled a room lit by many panels with an even haze. Lamps
+    // reach as far as they are bright, so brighter ones give more as well
+    // as further.
     float f = 1.0 - distance_to_light / range;
-    return LAMP_GAIN * f * amount * min(range / 300.0, 2.0) *
+    return LAMP_GAIN * f * f * f * amount * min(range / 200.0, 2.0) *
         max(max(color.r, color.g), color.b);
 }
 
@@ -206,7 +210,8 @@ vec3 lamp_shafts(vec3 eye, vec3 dir, float len, float jitter, float pick)
         vec3 to_lamp = origin_range.xyz - eye;
         float along = dot(to_lamp, dir);
         float off2 = dot(to_lamp, to_lamp) - along * along;
-        float range2 = origin_range.w * origin_range.w;
+        float reach = origin_range.w * HALO_REACH;
+        float range2 = reach * reach;
         if (off2 >= range2)
             continue;
         float half_chord = sqrt(range2 - off2);
@@ -302,6 +307,6 @@ void main()
     light *= DENSITY * pc.origin.w;
     // the most it adds, so that a view down a row of lamps is not washed out
     float luma = dot(light, vec3(0.2126, 0.7152, 0.0722));
-    light *= min(1.0, 0.25 / max(luma, 0.000001));
+    light *= min(1.0, 0.15 / max(luma, 0.000001));
     out_color = vec4(light, 1.0);
 }
