@@ -1846,7 +1846,7 @@ static void CL_RTRailLight(void)
         color = railspiral_color;
 
     explosion_t *ex = CL_RTEffect(te.pos1, direction, RF_RT_RAIL_LIGHT,
-                                  color.u32, 1.0f, 4);
+                                  color.u32, 1.0f, 8);
     if (ex)
         VectorCopy(end, ex->ent.oldorigin);
 }

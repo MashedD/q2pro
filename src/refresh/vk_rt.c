@@ -1266,8 +1266,9 @@ static bool vk_rt_entity_capsule(const entity_t *ent, float out[2][4])
 
 // The rails fired in the last moments, as lights along their paths. The
 // client sends each as an effect entity from the muzzle (origin) to where
-// it hit (oldorigin) that lives four frames; the light flashes and fades
-// over them.
+// it hit (oldorigin) that lives eight frames. The entity is first drawn
+// one frame into its life, so the light starts from there: a bright flash
+// that falls off fast, then a dimmer glow fading out over 0.6 seconds.
 static void vk_update_rt_rail_lights(const refdef_t *fd,
                                      vk_gpu_capsules_t *slot)
 {
@@ -1287,20 +1288,21 @@ static void vk_update_rt_rail_lights(const refdef_t *fd,
             (RF_EFFECT_ONLY | RF_RT_RAIL_LIGHT))
             continue;
 
-        float phase = (ent->oldframe + 1.0f -
-            Q_clipf(ent->backlerp, 0.0f, 1.0f)) / 3.0f;
-        if (phase < 0.0f || phase >= 1.0f)
+        float phase = (ent->oldframe -
+            Q_clipf(ent->backlerp, 0.0f, 1.0f)) / 6.0f;
+        if (phase >= 1.0f)
             continue;
-        float fade = 1.0f - phase;
+        float fade = 1.0f - max(phase, 0.0f);
 
         float (*light)[4] = slot->rail_lights[count++];
         VectorCopy(ent->origin, light[0]);
-        light[0][3] = 1.2f * strength * fade * fade;
+        light[0][3] = strength * (2.4f * fade * fade * fade + 0.6f * fade);
         VectorCopy(ent->oldorigin, light[1]);
-        light[1][3] = 192.0f;
-        light[2][0] = ent->rgba.u8[0] / 255.0f;
-        light[2][1] = ent->rgba.u8[1] / 255.0f;
-        light[2][2] = ent->rgba.u8[2] / 255.0f;
+        light[1][3] = 320.0f;
+        // part white, like the core of the trail: a light of the trail's
+        // saturated blue hardly showed on the brown and gray textures
+        for (int c = 0; c < 3; c++)
+            light[2][c] = ent->rgba.u8[c] / 255.0f * 0.65f + 0.35f;
         light[2][3] = 0.0f;
     }
     slot->rail_light_count = count;
