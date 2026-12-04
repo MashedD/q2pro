@@ -306,6 +306,16 @@ bool vk_shafts_enabled_for_frame(void)
 #endif
 }
 
+// The color grade (vk_color_grade) is applied as the scene target is put
+// on screen, so the scene has to be drawn to it. Under water with
+// gl_waterwarp the warp takes its place.
+bool vk_grade_enabled_for_frame(void)
+{
+    return vk_color_grade && vk_color_grade->value > 0.0f && vk.fd_valid &&
+        !(vk.fd.rdflags & RDF_NOWORLDMODEL) && vk.scene_pipeline &&
+        vk.scene_framebuffer && vk.scene_texture.descriptor_set;
+}
+
 bool vk_ssr_enabled_for_frame(void)
 {
 #if USE_VULKAN_RAYTRACING
@@ -558,9 +568,14 @@ static void vk_draw_heat_haze(void)
                 .screen = { vk.swapchain_extent.width,
                             vk.swapchain_extent.height },
                 // where the hot air starts, as vk_heathaze_depth.frag
-                // stores distance, or 0 to distort everything
+                // stores distance, or 0 to distort everything; and the
+                // color grade, which this redraw of the view has to
+                // apply too, or each source showed as an ungraded box
                 ._pad = { vk.frame_haze_depth ?
                           sqrtf(Q_clipf(src->front / 4096.0f, 0.0f, 1.0f)) :
+                          0.0f,
+                          vk.frame_grade ?
+                          Cvar_ClampValue(vk_color_grade, 0.0f, 1.0f) :
                           0.0f },
                 .uv = {
                     base_u + u0 * span_u, base_v + v0 * span_v,
@@ -588,6 +603,11 @@ void vk_composite_scene_texture(void)
     if (vk.frame_waterwarp) {
         color[0] = vk.fd.time;
         pipeline = vk.waterwarp_pipeline;
+    } else if (vk.frame_grade) {
+        // vk_scene.frag reads how much to grade from the alpha
+        color[3] = Cvar_ClampValue(vk_color_grade, 0.0f, 1.0f);
+    } else if (pipeline == vk.scene_pipeline) {
+        color[3] = 0.0f;
     }
 
     vk_draw_refdef_texture(pipeline, &vk.scene_texture, color);
@@ -939,7 +959,7 @@ void vk_finish_postprocess_scene(void)
 {
     if (!vk.frame_bloom && !vk.frame_waterwarp && !vk.frame_ssr &&
         !vk.frame_heathaze && !vk.frame_refraction && !vk.frame_contact &&
-        !vk.frame_shafts)
+        !vk.frame_shafts && !vk.frame_grade)
         return;
 
     VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
@@ -950,6 +970,7 @@ void vk_finish_postprocess_scene(void)
     vk.frame_ssr = vk.frame_ssr && vk.fd_valid;
     vk.frame_contact = vk.frame_contact && vk.fd_valid;
     vk.frame_shafts = vk.frame_shafts && vk.fd_valid;
+    vk.frame_grade = vk.frame_grade && vk.fd_valid;
 
     // Entities that only feed bloom are drawn while the scene pass is still
     // open. Screen-space reflections end that pass, and drawing them later
@@ -1101,6 +1122,7 @@ void vk_finish_postprocess_scene(void)
     vk.frame_refraction = false;
     vk.frame_contact = false;
     vk.frame_shafts = false;
+    vk.frame_grade = false;
     vk.frame_ssr = false;
 }
 

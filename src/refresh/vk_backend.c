@@ -87,6 +87,7 @@ cvar_t *vk_rt_map_lights;
 cvar_t *vk_rt_contact_rays;
 cvar_t *vk_rt_flashlight;
 cvar_t *vk_rt_light_shafts;
+cvar_t *vk_color_grade;
 cvar_t *vk_rt_map_shadows;
 cvar_t *vk_rt_emissive_halo;
 cvar_t *vk_rt_emissive_flicker;
@@ -2640,6 +2641,7 @@ bool VKR_Init(bool total)
     vk_rt_contact_rays = Cvar_Get("vk_rt_contact_rays", "8", CVAR_ARCHIVE);
     vk_rt_flashlight = Cvar_Get("vk_rt_flashlight", "0", CVAR_ARCHIVE);
     vk_rt_light_shafts = Cvar_Get("vk_rt_light_shafts", "0", CVAR_ARCHIVE);
+    vk_color_grade = Cvar_Get("vk_color_grade", "0", CVAR_ARCHIVE);
     vk_rt_map_shadows = Cvar_Get("vk_rt_map_shadows", "0", CVAR_ARCHIVE);
     vk_rt_debug = Cvar_Get("vk_rt_debug", "0", 0);
 #if USE_DEBUG
@@ -3559,9 +3561,10 @@ void VKR_BeginFrame(void)
     vk.frame_refraction = vk_refraction_enabled_for_frame();
     vk.frame_contact = vk_contact_enabled_for_frame();
     vk.frame_shafts = vk_shafts_enabled_for_frame();
+    vk.frame_grade = vk_grade_enabled_for_frame();
     bool postprocess = vk.frame_bloom || vk.frame_waterwarp || vk.frame_ssr ||
         vk.frame_heathaze || vk.frame_refraction || vk.frame_contact ||
-        vk.frame_shafts;
+        vk.frame_shafts || vk.frame_grade;
 
     // The postprocess target is selected from the previous refdef before the
     // client submits this frame. Do not otherwise reuse that refdef: menu-only

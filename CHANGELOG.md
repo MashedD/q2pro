@@ -12,6 +12,9 @@ All notable changes to this fork are documented here. The format follows
   ray tracing: the flashlight's beam, and the light around lamps and
   glowing panels, cut into shafts by what stands in the way. The
   Ray-Traced Lighting menu has a "light shafts" entry.
+- `vk_color_grade` gives the whole view in the Vulkan renderer a darker,
+  harder grade: less color, no blue cast in the shadows and deeper
+  shadows. The effects menu has a "color grade" entry.
 
 ## [1.8.0] - 2026-12-04
 

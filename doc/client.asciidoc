@@ -1006,6 +1006,16 @@ vk_refraction::
     other moving parts. Needs MSAA off ("gl_multisamples 0"). Default value
     is 0 (disabled).
 
+vk_color_grade::
+    A darker, harder grade of the whole view in the Vulkan renderer, from 0
+    to 1, for a look like that of games lit in real time: a third of the
+    color goes, blue is taken out of the shadows, and an S-curve deepens
+    the shadows while black and white stay where they are. Bloom and the
+    2D picture are not graded, nor the view under water with
+    ‘gl_waterwarp’. It costs a few operations per pixel, but draws the
+    view to a separate target first when no other effect does. Default
+    value is 0 (disabled).
+
 vk_perf_stats::
     1 prints a line per second with the present mode, frames in flight and
     the number of draws, batches and binds per category. 2 instead prints
