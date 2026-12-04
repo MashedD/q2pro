@@ -302,20 +302,20 @@ float trace_closest_hit_distance(vec3 origin, vec3 direction,
     return rayQueryGetIntersectionTEXT(query, true);
 }
 
-float contact_visibility(vec3 normal)
+// how far from the view the shadows fade out, for the pixel being drawn
+float contact_fade()
 {
-    float strength = capsule_params.y;
-    float reach = capsule_params.z;
-    if (strength <= 0.0 || reach <= 0.0)
-        return 1.0;
-    float fade = 1.0 - smoothstep(1200.0, 2000.0,
-                                  distance(v_position, pc.dlight.xyz));
-    if (fade <= 0.0)
-        return 1.0;
+    return 1.0 - smoothstep(1200.0, 2000.0,
+                            distance(v_position, pc.dlight.xyz));
+}
 
+// how much the rays from first to the last, stride apart, are blocked
+float contact_occlusion(vec3 normal, int first, int stride)
+{
+    float reach = capsule_params.z;
     vec3 origin = v_position + normal * dynamic_ray_bias(v_position);
     float occlusion = 0.0;
-    for (int k = 0; k < 8; k++) {
+    for (int k = first; k < 8; k += stride) {
         float angle = (float(k) + 0.5) * 0.7853982;
         vec3 direction = normalize(vec3(cos(angle), sin(angle), 1.0));
         // the surface itself hides the rays below it, and those that only
@@ -329,8 +329,41 @@ float contact_visibility(vec3 normal)
         float d = hit / reach;
         occlusion += (1.0 - d * d) * weight;
     }
-    return 1.0 - clamp(occlusion * 0.125 * strength * 2.25 * fade, 0.0, 0.85);
+    return occlusion;
 }
+
+float contact_from_occlusion(float occlusion, float fade)
+{
+    return 1.0 - clamp(occlusion * 0.125 * capsule_params.y * 2.25 * fade,
+                       0.0, 0.85);
+}
+
+float contact_visibility(vec3 normal)
+{
+    if (capsule_params.y <= 0.0 || capsule_params.z <= 0.0)
+        return 1.0;
+    float fade = contact_fade();
+    if (fade <= 0.0)
+        return 1.0;
+    return contact_from_occlusion(contact_occlusion(normal, 0, 1), fade);
+}
+
+#ifdef RT_QUAD_SHARING
+// The same, with the rays shared out over the 2x2 pixels drawn together:
+// each traces two of them, opposite each other, and all four take the sum.
+// A quarter of the rays for shadows that are soft anyway.
+float quad_contact_visibility(vec3 normal)
+{
+    if (capsule_params.y <= 0.0 || capsule_params.z <= 0.0)
+        return 1.0;
+    float fade = contact_fade();
+    float occlusion = fade > 0.0 ?
+        contact_occlusion(normal, int(gl_SubgroupInvocationID & 3u), 4) : 0.0;
+    occlusion += subgroupQuadSwapHorizontal(occlusion);
+    occlusion += subgroupQuadSwapVertical(occlusion);
+    return contact_from_occlusion(occlusion, fade);
+}
+#endif
 
 vec2 material_params(float packed)
 {
@@ -958,6 +991,7 @@ void main()
 #ifdef RT_QUAD_SHARING
     // Execute subgroup operations before per-surface branches so all lanes in
     // a fragment quad participate, including lanes crossing a primitive edge.
+    float quad_contact = quad_contact_visibility(normal);
     float anchor_distance = quad_anchor_distance();
     bool full_resolution = anchor_distance <= 384.0;
     bool full_dynamic_resolution = anchor_distance <= 512.0;
@@ -1062,7 +1096,11 @@ void main()
             out_bloom = vec4(0.0);
             return;
         }
+#ifdef RT_QUAD_SHARING
+        float contact = quad_contact;
+#else
         float contact = contact_visibility(normal);
+#endif
         surface_lighting *= mix(1.0, ao, 0.75);
 #ifdef RT_GLOWMAP
         lm = mix(lm, vec3(1.0), glow.a);
@@ -1322,10 +1360,16 @@ void main()
         }
         out_color = texel;
         out_color.a *= v_color.a;
-        // over everything lit here, as the same shadows found in the depth
-        // buffer darken the view: the effects added above fill the headroom
-        // that darker lighting leaves, and took most of the shadow back
-        out_color.rgb = max(raster_rgb + emissive_add, vec3(0.0)) * contact;
+        // Over everything lit here but the light of shots, explosions and
+        // the like, which is not the light from above that the shadows
+        // stand for, so flashes still light up corners. The effects added
+        // above fill the headroom that darker lighting leaves, so darkening
+        // the lightmap alone took most of the shadow back.
+        vec3 lit = max(raster_rgb + emissive_add, vec3(0.0));
+        vec3 dynamic_rgb = min(texel.rgb *
+            max(dynamic_lighting + dynamic_fringe, vec3(0.0)) +
+            bounce_add + ripple_add, lit);
+        out_color.rgb = (lit - dynamic_rgb) * contact + dynamic_rgb;
         if (pc.intensity < 0.0) {
             out_color.rgb *= (out_color.r + out_color.g + out_color.b) / 3.0;
             out_color.rgb *= v_color.a;

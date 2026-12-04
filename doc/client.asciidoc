@@ -1317,7 +1317,8 @@ gl_contact_shadows::
     with "gl_waterwarp". With Vulkan ray tracing (‘vk_raytracing’ and
     ‘vk_pixel_lightmaps 2’) the world's own surfaces trace them in the
     world instead, so what is off screen casts them too and they do not
-    change when the camera turns. Models and moving brush models such as doors then get none; with
+    change when the camera turns, and the light of shots, explosions and
+    rails is not darkened by them. Models and moving brush models such as doors then get none; with
     ‘vk_rt_entity_shadows’ models darken the floor next to them. Default
     value is 0 (disabled).
 
