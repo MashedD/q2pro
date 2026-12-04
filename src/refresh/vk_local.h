@@ -845,6 +845,7 @@ typedef struct {
     bool frame_refraction;
     bool frame_contact;
     bool frame_shafts;      // vk_rt_light_shafts
+    bool frame_grade;       // vk_color_grade
     bool frame_haze_depth;  // vk.haze_texture holds this frame's scene
     bool frame_ssr;
     bool ssr_ready;
@@ -1018,6 +1019,7 @@ extern cvar_t *vk_rt_map_lights;
 extern cvar_t *vk_rt_contact_rays;
 extern cvar_t *vk_rt_flashlight;
 extern cvar_t *vk_rt_light_shafts;
+extern cvar_t *vk_color_grade;
 extern cvar_t *vk_rt_map_shadows;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;
@@ -1231,6 +1233,7 @@ bool vk_heathaze_enabled_for_frame(void);
 bool vk_refraction_enabled_for_frame(void);
 bool vk_contact_enabled_for_frame(void);
 bool vk_shafts_enabled_for_frame(void);
+bool vk_grade_enabled_for_frame(void);
 bool vk_world_rt_contact_shadows(void);
 float vk_world_baked_contact_shadows(void);
 bool vk_world_rt_lighting(void);
