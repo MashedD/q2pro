@@ -37,7 +37,8 @@ layout(std430, set = 3, binding = 1) readonly buffer SurfaceLights {
 };
 layout(set = 3, binding = 2) uniform sampler2D rt_static_sampler;
 // Models as capsules (vk_rt_entity_shadows): a segment from a.xyz to b.xyz
-// with radius a.w. They are not in the acceleration structure, so their
+// with radius a.w, inside a sphere of radius b.w around its middle. They
+// are not in the acceleration structure, so their
 // shadows are found analytically.
 struct Capsule {
     vec4 a;
@@ -61,7 +62,8 @@ struct MapLight {
 };
 layout(std430, set = 3, binding = 3) readonly buffer Capsules {
     uvec4 capsule_info;     // x capsules, y rail lights
-    // x capsule shadow strength, y contact shadow strength, z its reach
+    // x capsule shadow strength, y contact shadow strength, z its reach,
+    // w its number of rays
     vec4 capsule_params;
     Capsule capsules[32];
     RailLight rail_lights[4];
@@ -192,6 +194,21 @@ float capsule_visibility(vec3 origin, vec3 direction, float max_distance,
     return smoothstep(-0.5 * penumbra, 0.5 * penumbra, gap);
 }
 
+// Whether capsule i can shade a ray at all. Most capsules are far from
+// the ray, and the sphere around one says so for less than the exact
+// test: if the sphere, widened by the widest penumbra the capsule can
+// have, stays clear of the ray, so does the capsule.
+bool capsule_near_ray(vec3 origin, vec3 direction, float max_distance,
+                      uint i, float spread)
+{
+    vec3 center = 0.5 * (capsules[i].a.xyz + capsules[i].b.xyz);
+    float bound = capsules[i].b.w;
+    float t = clamp(dot(center - origin, direction), 0.0, max_distance);
+    float reach = bound + 0.5 * max(1.5, (t + bound) * spread) + 0.5;
+    vec3 offset = origin + direction * t - center;
+    return dot(offset, offset) < reach * reach;
+}
+
 // Light from point light_position reaching origin past every capsule.
 // A capsule around the light itself, such as a monster's own muzzle flash,
 // would darken everything; those are left out.
@@ -210,6 +227,8 @@ float capsules_light_visibility_part(vec3 origin, vec3 light_position,
     vec3 direction = delta / max_distance;
     float visibility = 1.0;
     for (uint i = first; i < count; i += stride) {
+        if (!capsule_near_ray(origin, direction, max_distance, i, spread))
+            continue;
         vec3 a = capsules[i].a.xyz;
         vec3 b = capsules[i].b.xyz;
         float radius = capsules[i].a.w;
@@ -238,6 +257,8 @@ float capsules_light_visibility(vec3 origin, vec3 light_position,
     vec3 direction = delta / max_distance;
     float visibility = 1.0;
     for (uint i = 0u; i < count; i++) {
+        if (!capsule_near_ray(origin, direction, max_distance, i, spread))
+            continue;
         vec3 a = capsules[i].a.xyz;
         vec3 b = capsules[i].b.xyz;
         float radius = capsules[i].a.w;
@@ -270,6 +291,12 @@ float capsules_ambient_visibility(vec3 position, vec3 normal)
         return 1.0;
     float visibility = 1.0;
     for (uint i = 0u; i < count; i++) {
+        // nothing further than four radii from the capsule is darkened
+        vec3 center = 0.5 * (capsules[i].a.xyz + capsules[i].b.xyz);
+        float reach = capsules[i].b.w + 3.0 * capsules[i].a.w;
+        vec3 offset = position - center;
+        if (dot(offset, offset) >= reach * reach)
+            continue;
         vec3 a = capsules[i].a.xyz;
         vec3 ba = capsules[i].b.xyz - a;
         float radius = capsules[i].a.w;
@@ -356,8 +383,10 @@ float contact_occlusion(vec3 normal, int first, int stride)
     float reach = capsule_params.z;
     vec3 origin = v_position + normal * dynamic_ray_bias(v_position);
     float occlusion = 0.0;
-    for (int k = first; k < 8; k += stride) {
-        float angle = (float(k) + 0.5) * 0.7853982;
+    // 8 rays, or 4 with vk_rt_contact_rays 4
+    int rays = capsule_params.w < 6.0 ? 4 : 8;
+    for (int k = first; k < rays; k += stride) {
+        float angle = (float(k) + 0.5) * 6.2831853 / float(rays);
         vec3 direction = normalize(vec3(cos(angle), sin(angle), 1.0));
         // the surface itself hides the rays below it, and those that only
         // just leave it fade in rather than switch on at an edge
@@ -386,7 +415,8 @@ float contact_occlusion(vec3 normal, int first, int stride)
 
 float contact_from_occlusion(float occlusion, float fade)
 {
-    return 1.0 - clamp(occlusion * 0.125 * capsule_params.y * 2.25 * fade,
+    float rays = capsule_params.w < 6.0 ? 4.0 : 8.0;
+    return 1.0 - clamp(occlusion / rays * capsule_params.y * 2.25 * fade,
                        0.0, 0.85);
 }
 
