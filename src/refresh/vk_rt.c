@@ -1143,10 +1143,11 @@ typedef struct {
     float map_light_strength;
     float map_light_shadows;    // vk_rt_map_shadows
     float map_light_reserved;
-    float map_lights[VK_RT_MAX_MAP_LIGHTS][3][4];
     // the flashlight (vk_rt_flashlight): position and reach, direction and
     // brightness, color; a brightness of 0 when it is off
     float flashlight[3][4];
+    // all of the map's lights; each face lists those it uses
+    float map_lights[VK_RT_MAX_MAP_LIGHTS][3][4];
 } vk_gpu_capsules_t;
 
 bool vk_create_rt_capsule_buffer(void)
@@ -1414,7 +1415,7 @@ void vk_load_rt_map_lights(const bsp_t *bsp)
             total++;
     if (!total)
         return;
-    total = min(total, 4096);
+    total = min(total, VK_RT_MAX_MAP_LIGHTS);
     vk.world.map_lights = Z_Mallocz(total * sizeof(*vk.world.map_lights));
 
     data = bsp->entitystring;
@@ -1477,17 +1478,15 @@ void vk_load_rt_map_lights(const bsp_t *bsp)
     Com_DPrintf("Vulkan RT map lights: %u\n", vk.world.map_light_count);
 }
 
-// The map lights that matter most for this view: those whose reach comes
-// nearest to it, their brightness scaled by their light style, so that
-// flickering, pulsing and switched lights do what they do in the lightmap.
+// All of the map's lights, their brightness scaled by their light style,
+// so that flickering, pulsing and switched lights do what they do in the
+// lightmap. Each face lists the ones that light it (see
+// vk_build_face_map_lights).
 static void vk_update_rt_map_lights(const refdef_t *fd,
                                     vk_gpu_capsules_t *slot)
 {
     float strength = vk_rt_map_lights ?
         Cvar_ClampValue(vk_rt_map_lights, 0.0f, 1.0f) : 0.0f;
-    float scores[VK_RT_MAX_MAP_LIGHTS];
-    uint32_t picked[VK_RT_MAX_MAP_LIGHTS];
-    uint32_t count = 0;
 
     slot->map_light_count = 0.0f;
     slot->map_light_strength = strength;
@@ -1496,32 +1495,9 @@ static void vk_update_rt_map_lights(const refdef_t *fd,
     if (strength <= 0.0f || !fd || (fd->rdflags & RDF_NOWORLDMODEL))
         return;
 
-    for (uint32_t i = 0; i < vk.world.map_light_count; i++) {
-        const vk_rt_map_light_t *light = &vk.world.map_lights[i];
-        float brightness = fd->lightstyles ?
-            fd->lightstyles[light->style].white : 1.0f;
-        if (brightness <= 0.0f)
-            continue;
-        float score = Distance(fd->vieworg, light->origin) -
-            light->intensity;
-        uint32_t at = count;
-        while (at > 0 && scores[at - 1] > score)
-            at--;
-        if (at >= VK_RT_MAX_MAP_LIGHTS)
-            continue;
-        uint32_t last = min(count, VK_RT_MAX_MAP_LIGHTS - 1);
-        for (uint32_t j = last; j > at; j--) {
-            scores[j] = scores[j - 1];
-            picked[j] = picked[j - 1];
-        }
-        scores[at] = score;
-        picked[at] = i;
-        if (count < VK_RT_MAX_MAP_LIGHTS)
-            count++;
-    }
-
+    uint32_t count = min(vk.world.map_light_count, VK_RT_MAX_MAP_LIGHTS);
     for (uint32_t i = 0; i < count; i++) {
-        const vk_rt_map_light_t *light = &vk.world.map_lights[picked[i]];
+        const vk_rt_map_light_t *light = &vk.world.map_lights[i];
         float (*out)[4] = slot->map_lights[i];
         VectorCopy(light->origin, out[0]);
         out[0][3] = light->intensity;

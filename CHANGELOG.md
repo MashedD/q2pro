@@ -40,6 +40,10 @@ All notable changes to this fork are documented here. The format follows
 
 ### Fixed
 
+- With `vk_rt_map_lights`, highlights and shadows of the map's lights no
+  longer appear and vanish as the player moves: each surface now uses the
+  lights that light it, rather than the 16 nearest the view.
+
 - The Vulkan renderer no longer crashes at start with MSAA
   (`gl_multisamples`) and ray tracing on while bloom is off.
 
