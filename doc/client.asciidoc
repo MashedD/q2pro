@@ -1092,6 +1092,16 @@ vk_rt_flashlight::
     origin without shadows, as by dynamic lights. To switch it with a key:
     ‘bind f "toggle vk_rt_flashlight"’. Default value is 0 (disabled).
 
+vk_rt_light_shafts::
+    Light seen in the air, from 0 to 1: the beam of ‘vk_rt_flashlight’,
+    and the light around the map's lamps, its light entities and glowing
+    surfaces, cut into shafts by pillars, door frames and grates in the way
+    with ray traced shadows. For each view up to 8 lamps near it are
+    picked. Drawn at a quarter of the size of the view and blurred, it
+    costs about 1.5 to 2.5 ms at 2560x1440 on a Radeon RX 6500M. Needs
+    the world drawn with ray queries (‘vk_pixel_lightmaps 2’) and
+    multisampling off. Default value is 0 (disabled).
+
 vk_rt_map_lights::
     A darker, harder look in the style of games lit in real time, from 0 to
     1. The lights that made the map's lightmap, its light entities and its

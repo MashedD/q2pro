@@ -508,7 +508,7 @@ bool vk_create_texture_pipeline(void)
 // screen-space reflections and contact shadows. Destroys frag, not vert.
 static bool vk_create_screen_pipeline(VkPipeline *pipeline, VkShaderModule vert,
                                       VkShaderModule frag, uint32_t width,
-                                      uint32_t height)
+                                      uint32_t height, VkPipelineLayout layout)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -559,7 +559,7 @@ static bool vk_create_screen_pipeline(VkPipeline *pipeline, VkShaderModule vert,
         .pVertexInputState = &vertex, .pInputAssemblyState = &assembly,
         .pViewportState = &viewport_state, .pRasterizationState = &raster,
         .pMultisampleState = &multisample, .pDepthStencilState = &depth,
-        .pColorBlendState = &blend, .layout = vk.ssr_pipeline_layout,
+        .pColorBlendState = &blend, .layout = layout,
         .renderPass = vk.bloom_render_pass,
     };
     VkResult result = vk.CreateGraphicsPipelines(vk.device, VK_NULL_HANDLE, 1,
@@ -601,8 +601,26 @@ bool vk_create_ssr_pipeline(void)
                                                        passes[i].size);
         ok = frag && vk_create_screen_pipeline(passes[i].pipeline, vert, frag,
                                                passes[i].width,
-                                               passes[i].height);
+                                               passes[i].height,
+                                               vk.ssr_pipeline_layout);
     }
+
+#if USE_VULKAN_RAYTRACING
+    // light shafts, at a quarter of the size of the view; without them the rest
+    // still works
+    if (ok && vk.shafts_pipeline_layout) {
+        VkShaderModule frag = vk_create_shader_module(
+            vk_light_shafts_frag_spv, sizeof(vk_light_shafts_frag_spv));
+        if (!frag || !vk_create_screen_pipeline(&vk.shafts_pipeline, vert, frag,
+                VK_SHAFTS_SIZE(vk.swapchain_extent.width),
+                VK_SHAFTS_SIZE(vk.swapchain_extent.height),
+                vk.shafts_pipeline_layout)) {
+            Com_WPrintf("Couldn't create Vulkan light shaft pipeline: %s\n",
+                        Com_GetLastError());
+            vk.shafts_pipeline = VK_NULL_HANDLE;
+        }
+    }
+#endif
     vk.DestroyShaderModule(vk.device, vert, NULL);
     return ok;
 }
