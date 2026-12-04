@@ -36,6 +36,9 @@ layout(std430, set = 3, binding = 1) readonly buffer SurfaceLights {
     uint light_indices[];
 };
 layout(set = 3, binding = 2) uniform sampler2D rt_static_sampler;
+// Contact shadows baked for the world (vk_rt_contact_bake.frag): the part
+// of the rays blocked, stored as 1 to 255; 0 where no face was baked.
+layout(set = 3, binding = 4) uniform sampler2D rt_contact_sampler;
 // Models as capsules (vk_rt_entity_shadows): a segment from a.xyz to b.xyz
 // with radius a.w, inside a sphere of radius b.w around its middle. They
 // are not in the acceleration structure, so their
@@ -61,7 +64,8 @@ struct MapLight {
     vec4 spot;
 };
 layout(std430, set = 3, binding = 3) readonly buffer Capsules {
-    uvec4 capsule_info;     // x capsules, y rail lights
+    // x capsules, y rail lights, z 1 when the contact shadows are baked
+    uvec4 capsule_info;
     // x capsule shadow strength, y contact shadow strength, z its reach,
     // w its number of rays
     vec4 capsule_params;
@@ -454,11 +458,31 @@ float contact_occlusion(vec3 normal, int first, int stride)
     return occlusion;
 }
 
+// from the occlusion summed over 8 rays
 float contact_from_occlusion(float occlusion, float fade)
 {
-    float rays = capsule_params.w < 6.0 ? 4.0 : 8.0;
-    return 1.0 - clamp(occlusion / rays * capsule_params.y * 2.25 * fade,
+    return 1.0 - clamp(occlusion / 8.0 * capsule_params.y * 2.25 * fade,
                        0.0, 0.85);
+}
+
+// The baked part of the rays blocked here, or -1 where nothing was baked:
+// on doors, platforms and other moving models, and on texels at the edge
+// of a face that no face covers.
+float contact_baked()
+{
+    if (capsule_info.z == 0u)
+        return -1.0;
+    // a texel no face covers is 0, and blending with it lightens the edge
+    // of a face: a covered texel is at least 1/255
+    vec4 texels = textureGather(rt_contact_sampler, v_lmuv, 0);
+    vec4 covered = step(0.5 / 255.0, texels);
+    float count = dot(covered, vec4(1.0));
+    if (count <= 0.0)
+        return -1.0;
+    float value = texture(rt_contact_sampler, v_lmuv).r;
+    if (count < 4.0)
+        value = dot(texels, covered) / count;
+    return clamp((value * 255.0 - 1.0) / 254.0, 0.0, 1.0);
 }
 
 float contact_visibility(vec3 normal)
@@ -468,7 +492,12 @@ float contact_visibility(vec3 normal)
     float fade = contact_fade();
     if (fade <= 0.0)
         return 1.0;
-    return contact_from_occlusion(contact_occlusion(normal, 0, 1), fade);
+    float baked = contact_baked();
+    if (baked >= 0.0)
+        return contact_from_occlusion(baked * 8.0, fade);
+    float rays = capsule_params.w < 6.0 ? 4.0 : 8.0;
+    return contact_from_occlusion(contact_occlusion(normal, 0, 1) *
+                                  8.0 / rays, fade);
 }
 
 #ifdef RT_QUAD_SHARING
@@ -480,10 +509,23 @@ float quad_contact_visibility(vec3 normal)
     if (capsule_params.y <= 0.0 || capsule_params.z <= 0.0)
         return 1.0;
     float fade = contact_fade();
-    float occlusion = fade > 0.0 ?
-        contact_occlusion(normal, int(gl_SubgroupInvocationID & 3u), 4) : 0.0;
-    occlusion += subgroupQuadSwapHorizontal(occlusion);
-    occlusion += subgroupQuadSwapVertical(occlusion);
+    float baked = fade > 0.0 ? contact_baked() : 0.0;
+    // the quad traces only if one of its pixels has nothing baked
+    float trace = baked < 0.0 ? 1.0 : 0.0;
+    trace = max(trace, subgroupQuadSwapHorizontal(trace));
+    trace = max(trace, subgroupQuadSwapVertical(trace));
+    float occlusion = 0.0;
+    if (trace > 0.0) {
+        occlusion = fade > 0.0 ?
+            contact_occlusion(normal, int(gl_SubgroupInvocationID & 3u), 4) :
+            0.0;
+        occlusion += subgroupQuadSwapHorizontal(occlusion);
+        occlusion += subgroupQuadSwapVertical(occlusion);
+        float rays = capsule_params.w < 6.0 ? 4.0 : 8.0;
+        occlusion *= 8.0 / rays;
+    }
+    if (baked >= 0.0)
+        occlusion = baked * 8.0;
     return contact_from_occlusion(occlusion, fade);
 }
 #endif

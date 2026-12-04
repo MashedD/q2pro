@@ -51,6 +51,10 @@ All notable changes to this fork are documented here. The format follows
 
 ### Changed
 
+- With ray tracing, the world's contact shadows (`gl_contact_shadows`) are
+  traced once when the map loads instead of in every frame, which makes
+  them about 4 ms faster at 1440p.
+
 - Ray-traced model shadows, sunlight and map lights skip models far from
   each ray, which makes them several times faster on maps with many
   models, without changing the shadows.

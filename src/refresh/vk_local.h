@@ -355,6 +355,11 @@ typedef struct {
     byte rt_ao_peak;
     byte rt_emissive_peak;
     bool rt_ao_ready;
+    // contact shadows baked with ray tracing (gl_contact_shadows)
+    vk_texture_t rt_contact_texture;
+    VkFramebuffer rt_contact_framebuffer;
+    uint32_t rt_contact_msec;
+    bool rt_contact_ready;
     vk_surface_light_t surface_lights[VK_MAX_SURFACE_LIGHTS];
     uint32_t surface_light_count;
     uint32_t *surface_light_indices;
@@ -675,6 +680,9 @@ typedef struct {
     VkPipelineLayout rt_ao_pipeline_layout;
     VkRenderPass rt_ao_render_pass;
     VkPipeline rt_ao_pipeline;
+    VkPipelineLayout rt_contact_pipeline_layout;
+    VkRenderPass rt_contact_render_pass;
+    VkPipeline rt_contact_pipeline;
     vk_acceleration_structure_t rt_tlas;
     vk_buffer_t rt_instance_buffer;
     vk_buffer_t rt_capsule_buffer;
