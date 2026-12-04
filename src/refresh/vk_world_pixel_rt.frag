@@ -52,6 +52,7 @@ struct RailLight {
 };
 layout(std430, set = 3, binding = 3) readonly buffer Capsules {
     uvec4 capsule_info;     // x capsules, y rail lights
+    // x capsule shadow strength, y contact shadow strength, z its reach
     vec4 capsule_params;
     Capsule capsules[32];
     RailLight rail_lights[4];
@@ -278,6 +279,57 @@ vec3 rail_light(vec3 normal)
         light += rail_lights[i].color.rgb * energy * visibility;
     }
     return light;
+}
+
+// Contact shadows (gl_contact_shadows) traced in the world: short shadows
+// from light falling from above, where walls meet the floor, under ledges
+// and next to pillars. From each pixel eight rays go up and to the sides,
+// at fixed angles in the world, and one that hits something within the
+// reach is blocked, the more the closer the hit. Unlike the same shadows
+// found in the depth buffer, these see what is off screen or hidden behind
+// something nearer, so they stay put when the camera moves or turns; and
+// with the exact distance to the hit their edges fade out smoothly.
+float trace_closest_hit_distance(vec3 origin, vec3 direction,
+                                 float max_distance)
+{
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xff,
+                          origin, 0.05, direction, max_distance);
+    while (rayQueryProceedEXT(query)) { }
+    if (rayQueryGetIntersectionTypeEXT(query, true) ==
+        gl_RayQueryCommittedIntersectionNoneEXT)
+        return -1.0;
+    return rayQueryGetIntersectionTEXT(query, true);
+}
+
+float contact_visibility(vec3 normal)
+{
+    float strength = capsule_params.y;
+    float reach = capsule_params.z;
+    if (strength <= 0.0 || reach <= 0.0)
+        return 1.0;
+    float fade = 1.0 - smoothstep(1200.0, 2000.0,
+                                  distance(v_position, pc.dlight.xyz));
+    if (fade <= 0.0)
+        return 1.0;
+
+    vec3 origin = v_position + normal * dynamic_ray_bias(v_position);
+    float occlusion = 0.0;
+    for (int k = 0; k < 8; k++) {
+        float angle = (float(k) + 0.5) * 0.7853982;
+        vec3 direction = normalize(vec3(cos(angle), sin(angle), 1.0));
+        // the surface itself hides the rays below it, and those that only
+        // just leave it fade in rather than switch on at an edge
+        float weight = smoothstep(0.0, 0.35, dot(normal, direction));
+        if (weight <= 0.0)
+            continue;
+        float hit = trace_closest_hit_distance(origin, direction, reach);
+        if (hit < 0.0)
+            continue;
+        float d = hit / reach;
+        occlusion += (1.0 - d * d) * weight;
+    }
+    return 1.0 - clamp(occlusion * 0.125 * strength * 2.25 * fade, 0.0, 0.85);
 }
 
 vec2 material_params(float packed)
@@ -1010,10 +1062,12 @@ void main()
             out_bloom = vec4(0.0);
             return;
         }
+        float contact = contact_visibility(normal);
         surface_lighting *= mix(1.0, ao, 0.75);
 #ifdef RT_GLOWMAP
         lm = mix(lm, vec3(1.0), glow.a);
         ao = mix(ao, 1.0, glow.a);
+        contact = mix(contact, 1.0, glow.a);
         surface_lighting *= 1.0 - glow.a;
 #endif
         float scattering_control = rt_light_scattering_control(pc.rt_params.x);
@@ -1268,7 +1322,10 @@ void main()
         }
         out_color = texel;
         out_color.a *= v_color.a;
-        out_color.rgb = max(raster_rgb + emissive_add, vec3(0.0));
+        // over everything lit here, as the same shadows found in the depth
+        // buffer darken the view: the effects added above fill the headroom
+        // that darker lighting leaves, and took most of the shadow back
+        out_color.rgb = max(raster_rgb + emissive_add, vec3(0.0)) * contact;
         if (pc.intensity < 0.0) {
             out_color.rgb *= (out_color.r + out_color.g + out_color.b) / 3.0;
             out_color.rgb *= v_color.a;
