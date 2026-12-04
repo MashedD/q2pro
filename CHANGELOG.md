@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-04
+
 ### Added
 
 - `gl_contact_shadows` darkens the floor under ledges, in corners and
@@ -37,11 +39,18 @@ All notable changes to this fork are documented here. The format follows
   tracing: 4 is faster, 8 smoother. The effects menu has a "contact shadow
   rays" entry.
 - `gl_heathaze` makes the air shimmer above lava, behind rockets and around
-  explosions, in both the OpenGL (GLSL) and Vulkan renderers. The effects
-  menu has a "heat haze" entry.
+  explosions, in both the OpenGL (GLSL) and Vulkan renderers. What stands
+  in front of the hot air stays still. The effects menu has a "heat haze"
+  entry.
 - `vk_rt_entity_shadows` gives players, monsters and items soft ray-traced
   shadows under dynamic lights and sunlight, and darkens the ground at their
   feet. The Ray-Traced Lighting menu has a "model shadows" entry.
+
+### Changed
+
+- Ray-traced model shadows, sunlight and map lights skip models far from
+  each ray, which makes them several times faster on maps with many
+  models, without changing the shadows.
 
 ### Fixed
 
@@ -56,9 +65,6 @@ All notable changes to this fork are documented here. The format follows
 
 ### Changed
 
-- Ray-traced model shadows, sunlight and map lights skip models far from
-  each ray, which makes them several times faster on maps with many
-  models, without changing the shadows.
 - Release packages are built with the server packet duplication hack.
   `sv_packetdup_hack` sets how many duplicate packets a client may request
   with the `packetdup` command; it stays 0, so nothing changes until a
@@ -436,7 +442,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.7.5...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/MashedD/q2pro/compare/v1.7.5...v1.8.0
 [1.7.5]: https://github.com/MashedD/q2pro/compare/v1.7.4...v1.7.5
 [1.7.4]: https://github.com/MashedD/q2pro/compare/v1.7.3...v1.7.4
 [1.7.3]: https://github.com/MashedD/q2pro/compare/v1.7.2...v1.7.3
