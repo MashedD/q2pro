@@ -352,7 +352,7 @@ begin effects
         "glass and water refraction" vk_refraction 0 2 0.25
     range --status "Short shadows where models stand on the floor and in corners. Shaders backend or Vulkan without MSAA" \
         "contact shadows" gl_contact_shadows 0 1 0.1
-    pairs --status "Rays per pixel for contact shadows with ray tracing: 4 is faster, 8 smoother" \
+    pairs --status "Rays per pixel for ray traced contact shadows that are not baked: 4 is faster, 8 smoother" \
         "contact shadow rays" vk_rt_contact_rays 4 4 8 8
     toggle --status "Show the explosion model for grenades. Off keeps only particles" \
         "grenade explosions" cl_disable_explosions ~0

@@ -373,26 +373,33 @@ typedef struct {
     uint32_t seed;
 } vk_rt_ao_push_t;
 
-static bool vk_create_rt_ao_pipeline(void)
+// A pipeline that draws the world's faces into an atlas, at their place in
+// the lightmap atlas, for what is baked once per map: the static lighting
+// (RGBA8) and the contact shadows (R8).
+static bool vk_create_rt_bake_pipeline(VkFormat format,
+                                       const uint32_t *frag_spv,
+                                       size_t frag_size,
+                                       VkRenderPass *render_pass,
+                                       VkPipelineLayout *pipeline_layout,
+                                       VkPipeline *pipeline)
 {
-    if (vk.rt_ao_pipeline && vk.rt_ao_render_pass &&
-        vk.rt_ao_pipeline_layout)
+    if (*pipeline && *render_pass && *pipeline_layout)
         return true;
-    if (vk.rt_ao_pipeline) {
-        vk.DestroyPipeline(vk.device, vk.rt_ao_pipeline, NULL);
-        vk.rt_ao_pipeline = VK_NULL_HANDLE;
+    if (*pipeline) {
+        vk.DestroyPipeline(vk.device, *pipeline, NULL);
+        *pipeline = VK_NULL_HANDLE;
     }
-    if (vk.rt_ao_pipeline_layout) {
-        vk.DestroyPipelineLayout(vk.device, vk.rt_ao_pipeline_layout, NULL);
-        vk.rt_ao_pipeline_layout = VK_NULL_HANDLE;
+    if (*pipeline_layout) {
+        vk.DestroyPipelineLayout(vk.device, *pipeline_layout, NULL);
+        *pipeline_layout = VK_NULL_HANDLE;
     }
-    if (vk.rt_ao_render_pass) {
-        vk.DestroyRenderPass(vk.device, vk.rt_ao_render_pass, NULL);
-        vk.rt_ao_render_pass = VK_NULL_HANDLE;
+    if (*render_pass) {
+        vk.DestroyRenderPass(vk.device, *render_pass, NULL);
+        *render_pass = VK_NULL_HANDLE;
     }
 
     VkAttachmentDescription attachment = {
-        .format = VK_FORMAT_R8G8B8A8_UNORM,
+        .format = format,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
@@ -437,9 +444,9 @@ static bool vk_create_rt_ao_pipeline(void)
         .pDependencies = dependencies,
     };
     VkResult result = vk.CreateRenderPass(vk.device, &render_pass_info, NULL,
-                                          &vk.rt_ao_render_pass);
+                                          render_pass);
     if (result != VK_SUCCESS)
-        return vk_fail_result("vkCreateRenderPass(rt_ao)", result);
+        return vk_fail_result("vkCreateRenderPass(rt_bake)", result);
 
     VkPushConstantRange push_range = {
         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -453,14 +460,13 @@ static bool vk_create_rt_ao_pipeline(void)
         .pPushConstantRanges = &push_range,
     };
     result = vk.CreatePipelineLayout(vk.device, &layout_info, NULL,
-                                     &vk.rt_ao_pipeline_layout);
+                                     pipeline_layout);
     if (result != VK_SUCCESS)
-        return vk_fail_result("vkCreatePipelineLayout(rt_ao)", result);
+        return vk_fail_result("vkCreatePipelineLayout(rt_bake)", result);
 
     VkShaderModule vert = vk_create_shader_module(vk_rt_ao_bake_vert_spv,
                                                   sizeof(vk_rt_ao_bake_vert_spv));
-    VkShaderModule frag = vk_create_shader_module(vk_rt_ao_bake_frag_spv,
-                                                  sizeof(vk_rt_ao_bake_frag_spv));
+    VkShaderModule frag = vk_create_shader_module(frag_spv, frag_size);
     if (!vert || !frag) {
         if (vert)
             vk.DestroyShaderModule(vk.device, vert, NULL);
@@ -571,17 +577,32 @@ static bool vk_create_rt_ao_pipeline(void)
         .pMultisampleState = &multisample,
         .pColorBlendState = &blend,
         .pDynamicState = &dynamic,
-        .layout = vk.rt_ao_pipeline_layout,
-        .renderPass = vk.rt_ao_render_pass,
+        .layout = *pipeline_layout,
+        .renderPass = *render_pass,
     };
     result = vk.CreateGraphicsPipelines(vk.device, VK_NULL_HANDLE, 1,
                                         &pipeline_info, NULL,
-                                        &vk.rt_ao_pipeline);
+                                        pipeline);
     vk.DestroyShaderModule(vk.device, frag, NULL);
     vk.DestroyShaderModule(vk.device, vert, NULL);
     if (result != VK_SUCCESS)
-        return vk_fail_result("vkCreateGraphicsPipelines(rt_ao)", result);
+        return vk_fail_result("vkCreateGraphicsPipelines(rt_bake)", result);
     return true;
+}
+
+static bool vk_create_rt_ao_pipeline(void)
+{
+    return vk_create_rt_bake_pipeline(VK_FORMAT_R8G8B8A8_UNORM,
+        vk_rt_ao_bake_frag_spv, sizeof(vk_rt_ao_bake_frag_spv),
+        &vk.rt_ao_render_pass, &vk.rt_ao_pipeline_layout, &vk.rt_ao_pipeline);
+}
+
+static bool vk_create_rt_contact_pipeline(void)
+{
+    return vk_create_rt_bake_pipeline(VK_FORMAT_R8_UNORM,
+        vk_rt_contact_bake_frag_spv, sizeof(vk_rt_contact_bake_frag_spv),
+        &vk.rt_contact_render_pass, &vk.rt_contact_pipeline_layout,
+        &vk.rt_contact_pipeline);
 }
 
 bool vk_world_face_is_inline(const bsp_t *bsp, const mface_t *face)
@@ -594,27 +615,49 @@ bool vk_world_face_is_inline(const bsp_t *bsp, const mface_t *face)
     return false;
 }
 
+// The baked static lighting (binding 2) and contact shadows (binding 4),
+// or the lightmap atlas as a stand-in that the shaders do not read when
+// nothing was baked.
 void vk_update_rt_ao_descriptor(void)
 {
     VkImageView view = vk.world.rt_ao_ready ? vk.world.rt_ao_texture.view :
         vk.world.pixel_lightmap_texture.view;
+    VkImageView contact_view = vk.world.rt_contact_ready ?
+        vk.world.rt_contact_texture.view : view;
     if (!vk.rt_descriptor_set || !view || !vk.postprocess_sampler)
         return;
 
-    VkDescriptorImageInfo image_info = {
-        .sampler = vk.postprocess_sampler,
-        .imageView = view,
-        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    VkDescriptorImageInfo image_info[2] = {
+        {
+            .sampler = vk.postprocess_sampler,
+            .imageView = view,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        },
+        {
+            .sampler = vk.postprocess_sampler,
+            .imageView = contact_view,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        },
     };
-    VkWriteDescriptorSet write = {
-        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-        .dstSet = vk.rt_descriptor_set,
-        .dstBinding = 2,
-        .descriptorCount = 1,
-        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        .pImageInfo = &image_info,
+    VkWriteDescriptorSet writes[2] = {
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.rt_descriptor_set,
+            .dstBinding = 2,
+            .descriptorCount = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .pImageInfo = &image_info[0],
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = vk.rt_descriptor_set,
+            .dstBinding = 4,
+            .descriptorCount = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .pImageInfo = &image_info[1],
+        },
     };
-    vk.UpdateDescriptorSets(vk.device, 1, &write, 0, NULL);
+    vk.UpdateDescriptorSets(vk.device, 2, writes, 0, NULL);
 }
 
 static void vk_rt_static_image_barrier(VkCommandBuffer cmd, VkImage image,
@@ -732,6 +775,118 @@ out:
         vk.FreeCommandBuffers(vk.device, vk.command_pool, 1, &cmd);
     vk_destroy_buffer(&readback);
     return ok;
+}
+
+// Contact shadows of the world (gl_contact_shadows), baked into an atlas
+// four times as fine as the lightmap atlas: what vk_world_pixel_rt.frag
+// traced for every pixel of every frame, 8 rays and sometimes one more,
+// is the same each time for the world, which does not move. At 1440p it
+// cost about 5 ms a frame; here it is traced once for each texel, 4 units
+// apart. Without the bake the pixels trace their own as before.
+#define VK_RT_CONTACT_SCALE 4
+
+static void vk_destroy_rt_contact_bake(void)
+{
+    if (vk.world.rt_contact_framebuffer) {
+        vk.DestroyFramebuffer(vk.device, vk.world.rt_contact_framebuffer, NULL);
+        vk.world.rt_contact_framebuffer = VK_NULL_HANDLE;
+    }
+    vk_destroy_texture_resource(&vk.world.rt_contact_texture);
+    vk.world.rt_contact_ready = false;
+    vk.world.rt_contact_msec = 0;
+}
+
+static bool vk_bake_world_rt_contact(const vk_mesh_t *mesh,
+                                     uint32_t index_count)
+{
+    vk_destroy_rt_contact_bake();
+    uint64_t start = vk_time_usec();
+    uint32_t limit = min(vk.physical_device_properties.limits.maxImageDimension2D,
+                         8192u);
+    uint32_t width = min(vk.world.pixel_lightmap_texture.width *
+                         VK_RT_CONTACT_SCALE, limit);
+    uint32_t height = min(vk.world.pixel_lightmap_texture.height *
+                          VK_RT_CONTACT_SCALE, limit);
+    if (!width || !height || !index_count)
+        return false;
+
+    if (!vk_create_rt_contact_pipeline() ||
+        !vk_create_color_target(&vk.world.rt_contact_texture, width, height,
+                                VK_FORMAT_R8_UNORM, 0))
+        goto fail;
+
+    VkFramebufferCreateInfo framebuffer_info = {
+        .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
+        .renderPass = vk.rt_contact_render_pass,
+        .attachmentCount = 1,
+        .pAttachments = &vk.world.rt_contact_texture.view,
+        .width = width,
+        .height = height,
+        .layers = 1,
+    };
+    VkResult result = vk.CreateFramebuffer(vk.device, &framebuffer_info, NULL,
+                                           &vk.world.rt_contact_framebuffer);
+    if (result != VK_SUCCESS) {
+        vk_fail_result("vkCreateFramebuffer(rt_contact)", result);
+        goto fail;
+    }
+
+    VkCommandBuffer cmd;
+    if (!vk_begin_immediate(&cmd))
+        goto fail;
+    VkClearValue clear = {
+        .color = { .float32 = { 0.0f, 0.0f, 0.0f, 0.0f } }
+    };
+    VkRenderPassBeginInfo begin = {
+        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+        .renderPass = vk.rt_contact_render_pass,
+        .framebuffer = vk.world.rt_contact_framebuffer,
+        .renderArea.extent = { width, height },
+        .clearValueCount = 1,
+        .pClearValues = &clear,
+    };
+    VkViewport viewport = {
+        .width = width,
+        .height = height,
+        .minDepth = 0.0f,
+        .maxDepth = 1.0f,
+    };
+    VkRect2D scissor = { .extent = { width, height } };
+    VkDeviceSize offset = 0;
+    vk.CmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    vk.CmdSetViewport(cmd, 0, 1, &viewport);
+    vk.CmdSetScissor(cmd, 0, 1, &scissor);
+    vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                       vk.rt_contact_pipeline);
+    vk_bind_rt_descriptor(cmd, vk.rt_contact_pipeline_layout, 0);
+    vk.CmdBindVertexBuffers(cmd, 0, 1, &mesh->vertices.buffer, &offset);
+    vk.CmdBindIndexBuffer(cmd, mesh->indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+    // 8 rays, reaching as far as vk_update_rt_capsules() says
+    vk_rt_ao_push_t push = {
+        .ao_samples = 8,
+        .emissive_samples = 56,
+        .atlas_width = width,
+    };
+    vk.CmdPushConstants(cmd, vk.rt_contact_pipeline_layout,
+                        VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+    vk.CmdDrawIndexed(cmd, index_count, 1, 0, 0, 0);
+    vk.CmdEndRenderPass(cmd);
+    if (!vk_end_immediate(cmd))
+        goto fail;
+
+    vk.world.rt_contact_msec = (uint32_t)((vk_time_usec() - start + 500) / 1000);
+    vk.world.rt_contact_ready = true;
+    Com_Printf("Vulkan RT contact shadows: baked %ux%u atlas, %.1f MiB, "
+               "%u ms\n", width, height,
+               (double)width * height / (1024.0 * 1024.0),
+               vk.world.rt_contact_msec);
+    return true;
+
+fail:
+    Com_WPrintf("Couldn't bake Vulkan RT contact shadows: %s; tracing them "
+                "per pixel\n", Com_GetLastError());
+    vk_destroy_rt_contact_bake();
+    return false;
 }
 
 bool vk_bake_world_rt_ao(const bsp_t *bsp,
@@ -952,6 +1107,7 @@ bool vk_bake_world_rt_ao(const bsp_t *bsp,
         goto fail;
     }
 
+    vk_bake_world_rt_contact(&bake_mesh, dst_index);
     vk_destroy_mesh(&bake_mesh);
     vk.world.rt_ao_samples = ao_samples;
     vk.world.rt_emissive_samples = emissive_samples;
@@ -1132,7 +1288,8 @@ void vk_probe_raytracing(void)
 typedef struct {
     uint32_t count;
     uint32_t rail_light_count;
-    uint32_t reserved[2];
+    uint32_t contact_baked;     // the world's contact shadows are baked
+    uint32_t reserved;
     float strength;
     float contact_strength;     // gl_contact_shadows traced in the world
     float contact_length;
@@ -1605,6 +1762,7 @@ void vk_update_rt_capsules(const refdef_t *fd)
     slot->contact_strength = vk_world_rt_contact_shadows() ?
         Cvar_ClampValue(vk_contact_shadows, 0.0f, 1.0f) : 0.0f;
     slot->contact_length = 56.0f;
+    slot->contact_baked = vk.world.rt_contact_ready;
     slot->contact_rays = vk_rt_contact_rays &&
         vk_rt_contact_rays->integer == 4 ? 4.0f : 8.0f;
     float strength = vk_rt_entity_shadows ?

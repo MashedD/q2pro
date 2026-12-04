@@ -511,6 +511,12 @@ void vk_free_world(void)
         vk.world.rt_ao_framebuffer = VK_NULL_HANDLE;
     }
     vk_destroy_texture_resource(&vk.world.rt_ao_texture);
+    if (vk.world.rt_contact_framebuffer) {
+        vk.DestroyFramebuffer(vk.device, vk.world.rt_contact_framebuffer, NULL);
+        vk.world.rt_contact_framebuffer = VK_NULL_HANDLE;
+    }
+    vk_destroy_texture_resource(&vk.world.rt_contact_texture);
+    vk.world.rt_contact_ready = false;
     vk.world.rt_ao_samples = 0;
     vk.world.rt_emissive_samples = 0;
     vk.world.rt_bake_msec = 0;
@@ -2873,6 +2879,18 @@ void VKR_Shutdown(bool total)
     if (vk.rt_ao_render_pass) {
         vk.DestroyRenderPass(vk.device, vk.rt_ao_render_pass, NULL);
         vk.rt_ao_render_pass = VK_NULL_HANDLE;
+    }
+    if (vk.rt_contact_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.rt_contact_pipeline, NULL);
+        vk.rt_contact_pipeline = VK_NULL_HANDLE;
+    }
+    if (vk.rt_contact_pipeline_layout) {
+        vk.DestroyPipelineLayout(vk.device, vk.rt_contact_pipeline_layout, NULL);
+        vk.rt_contact_pipeline_layout = VK_NULL_HANDLE;
+    }
+    if (vk.rt_contact_render_pass) {
+        vk.DestroyRenderPass(vk.device, vk.rt_contact_render_pass, NULL);
+        vk.rt_contact_render_pass = VK_NULL_HANDLE;
     }
     vk_destroy_rt_capsule_buffer();
 #endif

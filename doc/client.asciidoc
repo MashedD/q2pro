@@ -1120,8 +1120,9 @@ vk_rt_map_shadows::
 
 vk_rt_contact_rays::
     How many rays each pixel's ‘gl_contact_shadows’ trace with ray
-    tracing: 8, or 4 for about 40% of their cost, with slightly
-    harder edges next to models and pillars. Default value is 8.
+    tracing where they could not be baked when the map loaded: 8, or 4 for
+    about 40% of their cost, with slightly harder edges next to models and
+    pillars. The baked ones always use 8. Default value is 8.
 
 vk_rt_light_ripples::
     Animated rings of light around strong dynamic lights. Default value is
@@ -1358,7 +1359,10 @@ gl_contact_shadows::
     ‘vk_pixel_lightmaps 2’) the world's own surfaces trace them in the
     world instead, so what is off screen casts them too and they do not
     change when the camera turns, and the light of shots, explosions and
-    rails is not darkened by them. Models and moving brush models such as doors then get none; with
+    rails is not darkened by them. They are traced once when the map loads,
+    into an atlas of 4 units to a texel, since the world does not move;
+    faces that could not be baked trace their own for every pixel. Models
+    and moving brush models such as doors then get none; with
     ‘vk_rt_entity_shadows’ models darken the floor next to them. Default
     value is 0 (disabled).
 
