@@ -1126,7 +1126,8 @@ void vk_probe_raytracing(void)
 //
 // The buffer holds one slot per swapchain image. A slot has a header, then
 // the capsules: two vec4 each, the ends of the segment, with the radius in
-// the first one's w. Rail lights follow: the ends of the path with the
+// the first one's w and that of a sphere around the capsule in the
+// second one's. Rail lights follow: the ends of the path with the
 // brightness and the reach in w, then the color.
 typedef struct {
     uint32_t count;
@@ -1135,7 +1136,7 @@ typedef struct {
     float strength;
     float contact_strength;     // gl_contact_shadows traced in the world
     float contact_length;
-    float reserved_param;
+    float contact_rays;
     float capsules[VK_RT_MAX_CAPSULES][2][4];
     float rail_lights[VK_RT_MAX_RAIL_LIGHTS][3][4];
     float map_light_count;
@@ -1267,6 +1268,9 @@ static bool vk_rt_entity_capsule(const entity_t *ent, float out[2][4])
         out[i][3] = 0.0f;
     }
     out[0][3] = radius;
+    // the radius of a sphere around it all, for the shaders to skip
+    // capsules far from what they shade
+    out[1][3] = half_length + radius;
     return true;
 }
 
@@ -1540,6 +1544,8 @@ void vk_update_rt_capsules(const refdef_t *fd)
     slot->contact_strength = vk_world_rt_contact_shadows() ?
         Cvar_ClampValue(vk_contact_shadows, 0.0f, 1.0f) : 0.0f;
     slot->contact_length = 56.0f;
+    slot->contact_rays = vk_rt_contact_rays &&
+        vk_rt_contact_rays->integer == 4 ? 4.0f : 8.0f;
     float strength = vk_rt_entity_shadows ?
         Cvar_ClampValue(vk_rt_entity_shadows, 0.0f, 1.0f) : 0.0f;
     slot->count = 0;

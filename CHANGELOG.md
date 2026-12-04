@@ -22,6 +22,9 @@ All notable changes to this fork are documented here. The format follows
   players and models cast shadows, light the relief of material maps and
   put highlights on surfaces, and dim places get dimmer. The Ray-Traced
   Lighting menu has a "map lights (dark look)" entry.
+- `vk_rt_contact_rays` sets how many rays contact shadows trace with ray
+  tracing: 4 is faster, 8 smoother. The effects menu has a "contact shadow
+  rays" entry.
 - `gl_heathaze` makes the air shimmer above lava, behind rockets and around
   explosions, in both the OpenGL (GLSL) and Vulkan renderers. The effects
   menu has a "heat haze" entry.
@@ -38,6 +41,9 @@ All notable changes to this fork are documented here. The format follows
 
 ### Changed
 
+- Ray-traced model shadows, sunlight and map lights skip models far from
+  each ray, which makes them several times faster on maps with many
+  models, without changing the shadows.
 - Release packages are built with the server packet duplication hack.
   `sv_packetdup_hack` sets how many duplicate packets a client may request
   with the `packetdup` command; it stays 0, so nothing changes until a

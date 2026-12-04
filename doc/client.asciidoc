@@ -1098,6 +1098,11 @@ vk_rt_map_lights::
     surfaces. Needs ray tracing and ‘vk_pixel_lightmaps 2’. Default value
     is 0 (disabled).
 
+vk_rt_contact_rays::
+    How many rays each pixel's ‘gl_contact_shadows’ trace with ray
+    tracing: 8, or 4 for about 40% of their cost, with slightly
+    harder edges next to models and pillars. Default value is 8.
+
 vk_rt_light_ripples::
     Animated rings of light around strong dynamic lights. Default value is
     0.6.
