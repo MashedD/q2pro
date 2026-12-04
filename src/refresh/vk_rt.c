@@ -1672,37 +1672,46 @@ static void vk_update_rt_map_lights(const refdef_t *fd,
         slot->map_light_count = (float)count;
 }
 
-// Keeps the VK_SHAFT_LAMPS lamps with the highest score.
-static void vk_rt_keep_shaft_lamp(uint32_t lamps[VK_SHAFT_LAMPS],
-                                  float scores[VK_SHAFT_LAMPS],
-                                  uint32_t *count, uint32_t lamp, float score)
+typedef struct {
+    uint32_t lamp;
+    float score;
+    float fade;
+} vk_shaft_lamp_t;
+
+// Keeps the lamps with the highest score, up to max.
+static void vk_rt_keep_shaft_lamp(vk_shaft_lamp_t *kept, uint32_t max,
+                                  uint32_t *count, uint32_t lamp,
+                                  float score, float fade)
 {
     uint32_t index = *count;
-    if (*count == VK_SHAFT_LAMPS) {
+    if (*count == max) {
         index = 0;
         for (uint32_t j = 1; j < *count; j++)
-            if (scores[j] < scores[index])
+            if (kept[j].score < kept[index].score)
                 index = j;
-        if (scores[index] >= score)
+        if (kept[index].score >= score)
             return;
     } else {
         (*count)++;
     }
-    scores[index] = score;
-    lamps[index] = lamp;
+    kept[index] = (vk_shaft_lamp_t){ lamp, score, fade };
 }
 
-// How much a lamp at origin reaching range is worth a shaft for the view,
-// or 0 when its light cannot reach the line of sight: brighter, nearer and
-// more in front of the camera is better.
+// How much a lamp at origin reaching range is worth a shaft for the view:
+// brighter, nearer and more in front of the camera is better. fade goes
+// from 1 to 0 as it gets too far from the camera, or falls behind it, for
+// its light to reach the line of sight; it is 0 past that.
 static float vk_rt_shaft_lamp_score(const refdef_t *fd, const vec3_t forward,
-                                    const vec3_t origin, float range)
+                                    const vec3_t origin, float range,
+                                    float *fade)
 {
     vec3_t delta;
     VectorSubtract(origin, fd->vieworg, delta);
     float distance = VectorLength(delta);
     float ahead = DotProduct(delta, forward);
-    if (range <= 0.0f || distance > range + 1536.0f || ahead < -range)
+    *fade = Q_clipf((range + 1536.0f - distance) / 512.0f, 0.0f, 1.0f) *
+        Q_clipf((ahead + range) / 256.0f, 0.0f, 1.0f);
+    if (range <= 0.0f || *fade <= 0.0f)
         return 0.0f;
     float facing = distance > 1.0f ? ahead / distance : 1.0f;
     return range * (0.6f + 0.4f * max(facing, 0.0f)) /
@@ -1712,12 +1721,19 @@ static float vk_rt_shaft_lamp_score(const refdef_t *fd, const vec3_t forward,
 // The lamps that light shafts (vk_rt_light_shafts) are drawn for, of the
 // map's light entities and of its glowing surfaces (VK_SHAFT_SURFACE set),
 // those that give the most where the camera is looking. Returns how many.
+//
+// The 8 picked change as the camera moves and turns, and a lamp that
+// joined or left them all at once made its halo pop in or out. Each one
+// gets a weight in the top 8 bits instead: 0 for a lamp scoring no more
+// than the best one left out, rising to 1 for one scoring a quarter as much
+// again, and falling to 0 as it gets out of reach or behind the camera.
 uint32_t vk_rt_pick_shaft_lamps(const refdef_t *fd,
                                 uint32_t lamps[VK_SHAFT_LAMPS])
 {
-    float scores[VK_SHAFT_LAMPS];
+    vk_shaft_lamp_t kept[VK_SHAFT_LAMPS + 1];
     uint32_t count = 0;
     vec3_t forward;
+    float fade;
 
     if (!fd || (fd->rdflags & RDF_NOWORLDMODEL))
         return 0;
@@ -1730,18 +1746,38 @@ uint32_t vk_rt_pick_shaft_lamps(const refdef_t *fd,
         float style = fd->lightstyles ?
             fd->lightstyles[light->style].white : 1.0f;
         float score = style * vk_rt_shaft_lamp_score(fd, forward,
-            light->origin, light->intensity);
+            light->origin, light->intensity, &fade);
         if (score > 0.0f)
-            vk_rt_keep_shaft_lamp(lamps, scores, &count, i, score);
+            vk_rt_keep_shaft_lamp(kept, q_countof(kept), &count, i,
+                                  score, fade);
     }
 
     for (uint32_t i = 0; i < vk.world.surface_light_count; i++) {
         const vk_surface_light_t *light = &vk.world.surface_lights[i];
         float score = vk_rt_shaft_lamp_score(fd, forward, light->origin,
-                                             light->range);
+                                             light->range, &fade);
         if (score > 0.0f)
-            vk_rt_keep_shaft_lamp(lamps, scores, &count,
-                                  i | VK_SHAFT_SURFACE, score);
+            vk_rt_keep_shaft_lamp(kept, q_countof(kept), &count,
+                                  i | VK_SHAFT_SURFACE, score, fade);
+    }
+
+    // the best one left out
+    float left_out = 0.0f;
+    if (count > VK_SHAFT_LAMPS) {
+        uint32_t worst = 0;
+        for (uint32_t j = 1; j < count; j++)
+            if (kept[j].score < kept[worst].score)
+                worst = j;
+        left_out = kept[worst].score;
+        kept[worst] = kept[--count];
+    }
+
+    for (uint32_t j = 0; j < count; j++) {
+        float weight = kept[j].fade;
+        if (left_out > 0.0f)
+            weight *= Q_clipf((kept[j].score / left_out - 1.0f) * 4.0f,
+                              0.0f, 1.0f);
+        lamps[j] = kept[j].lamp | ((uint32_t)Q_rint(weight * 255.0f) << 24);
     }
     return count;
 }
