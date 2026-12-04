@@ -981,6 +981,7 @@ extern cvar_t *vk_rt_rail_light;
 extern cvar_t *vk_rt_map_lights;
 extern cvar_t *vk_rt_contact_rays;
 extern cvar_t *vk_rt_flashlight;
+extern cvar_t *vk_rt_map_shadows;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;
 extern cvar_t *vk_rt_impact_marks;

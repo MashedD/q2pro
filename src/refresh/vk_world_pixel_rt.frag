@@ -67,7 +67,7 @@ layout(std430, set = 3, binding = 3) readonly buffer Capsules {
     vec4 capsule_params;
     Capsule capsules[32];
     RailLight rail_lights[4];
-    // x lights, y strength
+    // x lights, y strength, z strength of their sharp world shadows
     vec4 map_light_params;
     MapLight map_lights[16];
     // the flashlight (vk_rt_flashlight): position and reach, direction and
@@ -780,13 +780,37 @@ void map_light_describe(vec3 normal, float total, float best0, int index0,
     pick1 = vec4(direction, best1 / (total + ambient));
 }
 
+// How much of the point's light the models, and with vk_rt_map_shadows
+// the world, take away from the two sources in their way. The lightmap's
+// own shadows are soft and coarse, 16 units to a texel; a ray to the
+// source gives a sharp one, also of grates, beams and steps that are too
+// small for the lightmap. Where the lightmap is already in the source's
+// shadow this takes the source's share away once more: shadows get darker,
+// as in games lit in real time.
 float map_light_model_shadow(vec4 pick0, vec4 pick1, float models0,
-                             float models1)
+                             float models1, float world0, float world1)
 {
     float strength = map_light_params.y;
-    float shadow = 1.0 - min(pick0.w * 1.5, 0.9) * (1.0 - models0) * strength;
-    shadow -= min(pick1.w * 1.5, 0.9) * (1.0 - models1) * strength;
+    float sharp = map_light_params.z;
+    float lit0 = mix(1.0, models0, strength) * mix(1.0, world0, sharp);
+    float lit1 = mix(1.0, models1, strength) * mix(1.0, world1, sharp);
+    float shadow = 1.0 - min(pick0.w * 1.5, 0.9) * (1.0 - lit0);
+    shadow -= min(pick1.w * 1.5, 0.9) * (1.0 - lit1);
     return max(shadow, 0.0);
+}
+
+// A source giving less of the point's light than this casts no sharp
+// shadow: it would hardly show, and its ray costs as much as any other.
+const float MAP_SHADOW_MIN_SHARE = 0.08;
+
+// Whether no wall is between the point and a source. The ray stops short
+// of it: a light entity hangs right under its lamp, and a glowing surface's
+// light is on the surface itself.
+float map_light_world_visibility(vec3 origin, vec3 direction,
+                                 float distance_to_light)
+{
+    return trace_dynamic_hit_distance(origin, direction,
+        max(distance_to_light - 6.0, 0.5)) < 0.0 ? 1.0 : 0.0;
 }
 
 // Picks the two sources that give this point the most: for each, its
@@ -815,11 +839,19 @@ void map_light_pick(vec3 normal, out vec4 pick0, out vec4 pick1,
     float models0 = capsules_light_visibility(origin, position0, 0.10);
     float models1 = pick1.w > 0.0 ?
         capsules_light_visibility(origin, position1, 0.10) : 1.0;
+    float world0 = 1.0, world1 = 1.0;
+    bool sharp = map_light_params.z > 0.0;
+    if (sharp && pick0.w > MAP_SHADOW_MIN_SHARE ||
+        rt_controls(pc.rt_params.w).x > 0.001)
+        world0 = map_light_world_visibility(origin, pick0.xyz,
+                                            color_distance.w);
+    if (sharp && pick1.w > MAP_SHADOW_MIN_SHARE)
+        world1 = map_light_world_visibility(origin, pick1.xyz,
+                                            distance(position1, origin));
     color_shadow = vec4(color_distance.rgb * models0,
-                        map_light_model_shadow(pick0, pick1, models0, models1));
-    if (rt_controls(pc.rt_params.w).x > 0.001 &&
-        trace_dynamic_hit_distance(origin, pick0.xyz, color_distance.w) < 0.0)
-        visibility = 1.0;
+                        map_light_model_shadow(pick0, pick1, models0, models1,
+                                               world0, world1));
+    visibility = world0;
 }
 
 float map_light_relief(vec3 shading_normal, vec3 normal, vec4 pick)
@@ -942,16 +974,39 @@ void quad_map_light_pick(vec3 normal, out vec4 pick0, out vec4 pick1,
     models1 *= subgroupQuadSwapVertical(models1);
     models0 = mix(1.0, models0, capsule_params.x);
     models1 = mix(1.0, models1, capsule_params.x);
-    // one ray for the quad's highlights
-    float hit = 1.0;
-    if (lane == 0 && pick0.w > 0.0 && rt_controls(pc.rt_params.w).x > 0.001)
-        hit = trace_dynamic_hit_distance(origin, pick0.xyz, color_distance.w);
-    hit = subgroupQuadBroadcast(hit, 0u);
+    float world0 = 1.0, world1 = 1.0;
+    if (map_light_params.z > 0.0) {
+        // Sharp shadows need rays from each pixel, but each pixel traces
+        // only one: two of the quad, diagonally across, to the first source,
+        // the other two to the second, and each takes the other's finding
+        // from the pixel beside it. The sources are the same for the quad.
+        bool first = lane == 0 || lane == 3;
+        float mine = 1.0;
+        if (first ? pick0.w > MAP_SHADOW_MIN_SHARE ||
+                    pick0.w > 0.0 && rt_controls(pc.rt_params.w).x > 0.001
+                  : pick1.w > MAP_SHADOW_MIN_SHARE)
+            mine = first ?
+                map_light_world_visibility(origin, pick0.xyz,
+                                           color_distance.w) :
+                map_light_world_visibility(origin, pick1.xyz,
+                                           distance(position1, origin));
+        float other = subgroupQuadSwapHorizontal(mine);
+        world0 = first ? mine : other;
+        world1 = first ? other : mine;
+    } else {
+        // one ray for the quad's highlights
+        if (lane == 0 && pick0.w > 0.0 &&
+            rt_controls(pc.rt_params.w).x > 0.001)
+            world0 = map_light_world_visibility(origin, pick0.xyz,
+                                                color_distance.w);
+        world0 = subgroupQuadBroadcast(world0, 0u);
+    }
     if (pick0.w <= 0.0)
         return;
-    visibility = hit < 0.0 ? 1.0 : 0.0;
+    visibility = world0;
     color_shadow = vec4(color_distance.rgb * models0,
-                        map_light_model_shadow(pick0, pick1, models0, models1));
+                        map_light_model_shadow(pick0, pick1, models0, models1,
+                                               world0, world1));
 }
 #endif
 

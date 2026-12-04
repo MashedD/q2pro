@@ -1141,7 +1141,8 @@ typedef struct {
     float rail_lights[VK_RT_MAX_RAIL_LIGHTS][3][4];
     float map_light_count;
     float map_light_strength;
-    float map_light_reserved[2];
+    float map_light_shadows;    // vk_rt_map_shadows
+    float map_light_reserved;
     float map_lights[VK_RT_MAX_MAP_LIGHTS][3][4];
     // the flashlight (vk_rt_flashlight): position and reach, direction and
     // brightness, color; a brightness of 0 when it is off
@@ -1490,6 +1491,8 @@ static void vk_update_rt_map_lights(const refdef_t *fd,
 
     slot->map_light_count = 0.0f;
     slot->map_light_strength = strength;
+    slot->map_light_shadows = vk_rt_map_shadows ?
+        Cvar_ClampValue(vk_rt_map_shadows, 0.0f, 1.0f) : 0.0f;
     if (strength <= 0.0f || !fd || (fd->rdflags & RDF_NOWORLDMODEL))
         return;
 

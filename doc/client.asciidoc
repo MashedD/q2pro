@@ -1107,6 +1107,16 @@ vk_rt_map_lights::
     surfaces. Needs ray tracing and ‘vk_pixel_lightmaps 2’. Default value
     is 0 (disabled).
 
+vk_rt_map_shadows::
+    With ‘vk_rt_map_lights’, from 0 to 1: the two map lights that give a
+    point the most light cast sharp ray traced shadows from the world, of
+    walls, ledges, grates and beams that the lightmap's soft shadows, 16
+    units to a texel, blur or miss. Where something is in a light's way,
+    the point loses that light's share of the lightmap; where the lightmap
+    is already in its shadow, the shadow gets darker. It costs one ray for
+    each pixel, two on GPUs without subgroup quad operations. Default value
+    is 0 (disabled).
+
 vk_rt_contact_rays::
     How many rays each pixel's ‘gl_contact_shadows’ trace with ray
     tracing: 8, or 4 for about 40% of their cost, with slightly
