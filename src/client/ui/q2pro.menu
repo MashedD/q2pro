@@ -160,6 +160,8 @@ begin rt_lighting
         "model shadows" vk_rt_entity_shadows 0 1 0.05
     range --status "A railgun shot lights the room along its path for a moment, with shadows" \
         "rail light" vk_rt_rail_light 0 1 0.05
+    range --status "Darker look: map lights cast model shadows, highlights and relief, dim places dimmer" \
+        "map lights (dark look)" vk_rt_map_lights 0 1 0.05
     range --status "Animated rings of light around strong dynamic lights" \
         "dynamic light ripples" vk_rt_light_ripples 0 1 0.05
     range --status "Fade time in seconds for bright short-lived lights" \

@@ -50,12 +50,24 @@ struct RailLight {
     vec4 b;
     vec4 color;
 };
+// The map's own lights nearest the view (vk_rt_map_lights): position and
+// reach (its brightness in the light compiler's units), color and light
+// style brightness, and for spotlights the direction and the cosine of
+// the cone (-2 for lights that shine all around).
+struct MapLight {
+    vec4 origin_range;
+    vec4 color_style;
+    vec4 spot;
+};
 layout(std430, set = 3, binding = 3) readonly buffer Capsules {
     uvec4 capsule_info;     // x capsules, y rail lights
     // x capsule shadow strength, y contact shadow strength, z its reach
     vec4 capsule_params;
     Capsule capsules[32];
     RailLight rail_lights[4];
+    // x lights, y strength
+    vec4 map_light_params;
+    MapLight map_lights[16];
 };
 // Material map (vk_rt_materials): tangent space normal in RGB, roughness
 // shift in alpha. The default map has a zero normal, meaning none.
@@ -183,6 +195,35 @@ float capsule_visibility(vec3 origin, vec3 direction, float max_distance,
 // Light from point light_position reaching origin past every capsule.
 // A capsule around the light itself, such as a monster's own muzzle flash,
 // would darken everything; those are left out.
+// Of the capsules from first, stride apart, without their strength: so
+// that pixels drawn together can share them out.
+float capsules_light_visibility_part(vec3 origin, vec3 light_position,
+                                     float spread, uint first, uint stride)
+{
+    uint count = min(capsule_info.x, 32u);
+    if (count == 0u || capsule_params.x <= 0.0)
+        return 1.0;
+    vec3 delta = light_position - origin;
+    float max_distance = length(delta);
+    if (max_distance < 1.0)
+        return 1.0;
+    vec3 direction = delta / max_distance;
+    float visibility = 1.0;
+    for (uint i = first; i < count; i += stride) {
+        vec3 a = capsules[i].a.xyz;
+        vec3 b = capsules[i].b.xyz;
+        float radius = capsules[i].a.w;
+        vec3 ba = b - a;
+        float h = clamp(dot(light_position - a, ba) /
+                        max(dot(ba, ba), 0.0001), 0.0, 1.0);
+        if (distance(light_position, a + ba * h) < radius * 1.5)
+            continue;
+        visibility *= capsule_visibility(origin, direction, max_distance,
+                                         a, b, radius, spread);
+    }
+    return visibility;
+}
+
 float capsules_light_visibility(vec3 origin, vec3 light_position,
                                 float spread)
 {
@@ -541,6 +582,297 @@ vec3 material_bump_normal(vec3 position, vec3 normal, vec3 albedo,
     gradient *= min(1.0, 0.45 / max(slope, 0.000001));
     return normalize(normal - gradient);
 }
+
+// Map lights (vk_rt_map_lights): the lights that made the map's lightmap,
+// its light entities and its glowing surfaces, as lights again, for a
+// darker and harder look. The lightmap stays the light; they only say
+// where it comes from. Each gives the point a share of its light, found
+// the way the light compiler lit it (for a light entity, reach minus
+// distance times the cosine, inside a spotlight's cone). Over that share,
+// models standing in its way cast shadows, the material map's relief is
+// lit from its direction, and highlights shine where it reflects toward
+// the eye, with one ray to see that no wall is in between. Dim places get
+// dimmer.
+//
+// Sources 0 to 15 are the light entities nearest the view, then the
+// glowing surfaces listed for this face.
+float map_light_source(int source, vec3 normal, out vec3 position,
+                       out vec3 color, out vec3 direction,
+                       out float distance_to_light)
+{
+    float amount;
+    float range;
+    if (source < 16) {
+        position = map_lights[source].origin_range.xyz;
+        range = map_lights[source].origin_range.w;
+        color = map_lights[source].color_style.rgb;
+        amount = map_lights[source].color_style.w;
+    } else {
+        uint index_offset = v_rt_data.x + uint(source - 16);
+        uint light_index = index_offset < surface_info.y ?
+            light_indices[index_offset] : 64u;
+        if (light_index >= surface_info.x || light_index >= 64u)
+            return 0.0;
+        position = lights[light_index].origin_range.xyz;
+        range = lights[light_index].origin_range.w;
+        color = lights[light_index].color_strength.rgb;
+        amount = min(lights[light_index].color_strength.w, 600.0) / range;
+    }
+    vec3 delta = position - v_position;
+    distance_to_light = max(length(delta), 1.0);
+    direction = delta / distance_to_light;
+    if (distance_to_light >= range)
+        return 0.0;
+    float cosine = dot(normal, direction);
+    if (cosine <= 0.0)
+        return 0.0;
+    if (source < 16) {
+        float cone = map_lights[source].spot.w;
+        if (cone > -1.5 &&
+            dot(-direction, map_lights[source].spot.xyz) <= cone)
+            return 0.0;
+    } else {
+        uint light_index = light_indices[v_rt_data.x + uint(source - 16)];
+        amount *= max(dot(lights[light_index].normal.xyz, -direction), 0.0);
+    }
+    return (range - distance_to_light) * cosine * amount;
+}
+
+// The two sources from first, stride apart, that give this point the
+// most, and what all of them give together.
+void map_light_scan(vec3 normal, int first, int stride, out float total,
+                    out float best0, out int index0, out float best1,
+                    out int index1)
+{
+    total = 0.0;
+    best0 = 0.0;
+    best1 = 0.0;
+    index0 = 0;
+    index1 = 0;
+    int entities = min(int(map_light_params.x + 0.5), 16);
+    int surfaces = int(min(v_rt_data.y & 0xffu, 8u));
+    for (int k = first; k < entities + surfaces; k += stride) {
+        int source = k < entities ? k : 16 + k - entities;
+        vec3 position, color, direction;
+        float distance_to_light;
+        float amount = map_light_source(source, normal, position, color,
+                                        direction, distance_to_light);
+        total += amount;
+        if (amount > best0) {
+            best1 = best0;
+            index1 = index0;
+            best0 = amount;
+            index0 = source;
+        } else if (amount > best1) {
+            best1 = amount;
+            index1 = source;
+        }
+    }
+}
+
+// From the two strongest sources: for each, its direction and share of
+// the point's light, and for the first its color and the distance to it.
+void map_light_describe(vec3 normal, float total, float best0, int index0,
+                        float best1, int index1, out vec4 pick0,
+                        out vec4 pick1, out vec3 position0,
+                        out vec3 position1, out vec4 color_distance)
+{
+    // the rest of the lightmap: light that bounced, sky, lights further away
+    const float ambient = 8.0;
+    vec3 color, direction;
+    float distance_to_light;
+    pick0 = vec4(0.0);
+    pick1 = vec4(0.0);
+    position0 = vec3(0.0);
+    position1 = vec3(0.0);
+    color_distance = vec4(0.0);
+    if (best0 <= 0.0)
+        return;
+    map_light_source(index0, normal, position0, color, direction,
+                     distance_to_light);
+    pick0 = vec4(direction, best0 / (total + ambient));
+    color_distance = vec4(color, distance_to_light);
+    if (best1 <= 0.0)
+        return;
+    map_light_source(index1, normal, position1, color, direction,
+                     distance_to_light);
+    pick1 = vec4(direction, best1 / (total + ambient));
+}
+
+float map_light_model_shadow(vec4 pick0, vec4 pick1, float models0,
+                             float models1)
+{
+    float strength = map_light_params.y;
+    float shadow = 1.0 - min(pick0.w * 1.5, 0.9) * (1.0 - models0) * strength;
+    shadow -= min(pick1.w * 1.5, 0.9) * (1.0 - models1) * strength;
+    return max(shadow, 0.0);
+}
+
+// Picks the two sources that give this point the most: for each, its
+// direction and share of the point's light; for the first, its color and
+// whether a ray reaches it, for highlights; and how much the models in the
+// way darken the point.
+void map_light_pick(vec3 normal, out vec4 pick0, out vec4 pick1,
+                    out vec4 color_shadow, out float visibility)
+{
+    pick0 = vec4(0.0);
+    pick1 = vec4(0.0);
+    color_shadow = vec4(0.0, 0.0, 0.0, 1.0);
+    visibility = 0.0;
+    if (map_light_params.y <= 0.0)
+        return;
+    float total, best0, best1;
+    int index0, index1;
+    map_light_scan(normal, 0, 1, total, best0, index0, best1, index1);
+    vec3 position0, position1;
+    vec4 color_distance;
+    map_light_describe(normal, total, best0, index0, best1, index1,
+                       pick0, pick1, position0, position1, color_distance);
+    if (pick0.w <= 0.0)
+        return;
+    vec3 origin = v_position + normal * dynamic_ray_bias(v_position);
+    float models0 = capsules_light_visibility(origin, position0, 0.10);
+    float models1 = pick1.w > 0.0 ?
+        capsules_light_visibility(origin, position1, 0.10) : 1.0;
+    color_shadow = vec4(color_distance.rgb * models0,
+                        map_light_model_shadow(pick0, pick1, models0, models1));
+    if (rt_controls(pc.rt_params.w).x > 0.001 &&
+        trace_dynamic_hit_distance(origin, pick0.xyz, color_distance.w) < 0.0)
+        visibility = 1.0;
+}
+
+float map_light_relief(vec3 shading_normal, vec3 normal, vec4 pick)
+{
+    vec3 direction = normalize(pick.xyz);
+    float flat_facing = max(dot(normal, direction), 0.0);
+    float bumped_facing = max(dot(shading_normal, direction), 0.0);
+    return pick.w * (clamp((bumped_facing + 0.1) / (flat_facing + 0.1),
+                           0.3, 1.7) - 1.0);
+}
+
+// What the picked sources do at this pixel: the factor for its lightmap,
+// with the models' shadows, the relief lit from where the light comes and
+// dim places dimmer, and the highlight of the first source.
+float map_light_shading(vec3 shading_normal, vec3 normal, vec3 lm,
+                        float reflectivity, float roughness,
+                        float material_relief, vec4 pick0, vec4 pick1,
+                        vec4 color_shadow, float visibility,
+                        out vec3 specular)
+{
+    specular = vec3(0.0);
+    float strength = map_light_params.y;
+    if (strength <= 0.0)
+        return material_relief;
+
+    // dim places get dimmer, bright ones stay
+    float luma = dot(lm, vec3(0.2126, 0.7152, 0.0722));
+    float mood = mix(1.0, clamp(luma / 0.6, 0.2, 1.0), 0.75 * strength);
+    if (pick0.w <= 0.0)
+        return material_relief * mood;
+
+    float relief = 1.0 + map_light_relief(shading_normal, normal, pick0);
+    if (pick1.w > 0.0)
+        relief += map_light_relief(shading_normal, normal, pick1);
+    relief = mix(material_relief, relief,
+                 clamp((pick0.w + pick1.w) * 2.0, 0.0, 1.0));
+
+    if (visibility > 0.0) {
+        // every surface a little shiny, as in games lit this way
+        vec3 direction = normalize(pick0.xyz);
+        vec3 view_dir = normalize(pc.dlight.xyz - v_position);
+        float shine = max(reflectivity, 0.5 * strength);
+        float gloss = 1.0 - mix(roughness, 0.7, step(reflectivity, 0.001));
+        float exponent = mix(10.0, 96.0, pow(gloss, 0.9));
+        vec3 half_dir = normalize(direction + view_dir);
+        float lobe = material_specular_lobe(
+            max(dot(shading_normal, half_dir), 0.0),
+            max(dot(shading_normal, view_dir), 0.0), gloss, exponent);
+        specular = lm * color_shadow.rgb * pick0.w * lobe * shine *
+            rt_controls(pc.rt_params.w).x * 4.0 *
+            smoothstep(0.0, 0.2, dot(shading_normal, direction));
+        float spec_luma = dot(specular, vec3(0.2126, 0.7152, 0.0722));
+        specular *= min(1.0, 0.25 / max(spec_luma, 0.000001));
+    }
+    return color_shadow.w * relief * mood;
+}
+
+#ifdef RT_QUAD_SHARING
+// The same for the 2x2 pixels drawn together, which share the work out:
+// each looks at every fourth source and every fourth model and they put
+// their findings together. Pixels run side by side, so one pixel doing it
+// all for the others would make them all wait as long.
+void quad_map_light_merge(inout float best0, inout int index0,
+                          inout float best1, inout int index1,
+                          float amount, int source)
+{
+    if (amount <= 0.0 || source == index0 && best0 > 0.0)
+        return;
+    if (amount > best0) {
+        best1 = best0;
+        index1 = index0;
+        best0 = amount;
+        index0 = source;
+    } else if (amount > best1 && source != index0) {
+        best1 = amount;
+        index1 = source;
+    }
+}
+
+void quad_map_light_pick(vec3 normal, out vec4 pick0, out vec4 pick1,
+                         out vec4 color_shadow, out float visibility)
+{
+    pick0 = vec4(0.0);
+    pick1 = vec4(0.0);
+    color_shadow = vec4(0.0, 0.0, 0.0, 1.0);
+    visibility = 0.0;
+    if (map_light_params.y <= 0.0)
+        return;
+    int lane = int(gl_SubgroupInvocationID & 3u);
+    float total, lane_best0, lane_best1;
+    int lane_index0, lane_index1;
+    map_light_scan(normal, lane, 4, total, lane_best0, lane_index0,
+                   lane_best1, lane_index1);
+    total += subgroupQuadSwapHorizontal(total);
+    total += subgroupQuadSwapVertical(total);
+    // the sources other pixels of the quad found are near enough the same
+    // for this one
+    float best0 = 0.0, best1 = 0.0;
+    int index0 = 0, index1 = 0;
+    for (uint other = 0u; other < 4u; other++) {
+        float b0 = subgroupQuadBroadcast(lane_best0, other);
+        int i0 = subgroupQuadBroadcast(lane_index0, other);
+        float b1 = subgroupQuadBroadcast(lane_best1, other);
+        int i1 = subgroupQuadBroadcast(lane_index1, other);
+        quad_map_light_merge(best0, index0, best1, index1, b0, i0);
+        quad_map_light_merge(best0, index0, best1, index1, b1, i1);
+    }
+    vec3 position0, position1;
+    vec4 color_distance;
+    map_light_describe(normal, total, best0, index0, best1, index1,
+                       pick0, pick1, position0, position1, color_distance);
+    vec3 origin = v_position + normal * dynamic_ray_bias(v_position);
+    float models0 = pick0.w > 0.0 ? capsules_light_visibility_part(
+        origin, position0, 0.10, uint(lane), 4u) : 1.0;
+    float models1 = pick1.w > 0.0 ? capsules_light_visibility_part(
+        origin, position1, 0.10, uint(lane), 4u) : 1.0;
+    models0 *= subgroupQuadSwapHorizontal(models0);
+    models0 *= subgroupQuadSwapVertical(models0);
+    models1 *= subgroupQuadSwapHorizontal(models1);
+    models1 *= subgroupQuadSwapVertical(models1);
+    models0 = mix(1.0, models0, capsule_params.x);
+    models1 = mix(1.0, models1, capsule_params.x);
+    // one ray for the quad's highlights
+    float hit = 1.0;
+    if (lane == 0 && pick0.w > 0.0 && rt_controls(pc.rt_params.w).x > 0.001)
+        hit = trace_dynamic_hit_distance(origin, pick0.xyz, color_distance.w);
+    hit = subgroupQuadBroadcast(hit, 0u);
+    if (pick0.w <= 0.0)
+        return;
+    visibility = hit < 0.0 ? 1.0 : 0.0;
+    color_shadow = vec4(color_distance.rgb * models0,
+                        map_light_model_shadow(pick0, pick1, models0, models1));
+}
+#endif
 
 vec3 dynamic_light(vec3 shading_normal, vec3 geometric_normal,
                    float reflectivity, float roughness, out vec3 specular,
@@ -992,6 +1324,11 @@ void main()
     // Execute subgroup operations before per-surface branches so all lanes in
     // a fragment quad participate, including lanes crossing a primitive edge.
     float quad_contact = quad_contact_visibility(normal);
+    vec4 map_pick0, map_pick1;
+    vec4 map_color_shadow;
+    float map_visibility;
+    quad_map_light_pick(normal, map_pick0, map_pick1, map_color_shadow,
+                        map_visibility);
     float anchor_distance = quad_anchor_distance();
     bool full_resolution = anchor_distance <= 384.0;
     bool full_dynamic_resolution = anchor_distance <= 512.0;
@@ -1122,7 +1459,19 @@ void main()
                     scattering_control * 0.30;
             }
         }
-        lm *= ao * material_relief *
+#ifndef RT_QUAD_SHARING
+        vec4 map_pick0, map_pick1;
+        vec4 map_color_shadow;
+        float map_visibility;
+        map_light_pick(normal, map_pick0, map_pick1, map_color_shadow,
+                       map_visibility);
+#endif
+        vec3 map_specular;
+        float map_shading = map_light_shading(shading_normal, normal, lm,
+            material_reflect, material_roughness, material_relief,
+            map_pick0, map_pick1, map_color_shadow, map_visibility,
+            map_specular);
+        lm *= ao * map_shading *
               capsules_ambient_visibility(v_position, normal);
         vec3 base_lighting = (lm + pc.scroll.www) * pc.color.rgb;
 
@@ -1343,6 +1692,13 @@ void main()
             float bloom_weight = smoothstep(0.01, 0.04, highlight_luma);
             bloom += highlight * bloom_weight * 0.35;
         }
+        // highlights of the map lights (vk_rt_map_lights)
+        vec3 map_highlight = map_specular *
+            material_specular_tint(texel.rgb, material_reflect,
+                                   material_roughness);
+        raster_rgb += map_highlight;
+        bloom += map_highlight * smoothstep(0.03, 0.10,
+            dot(map_highlight, luma_weights)) * 0.25;
         float raster_luma = dot(raster_rgb, luma_weights);
         vec3 emissive_pool = max(texel.rgb * surface_lighting, vec3(0.0));
         float pool_luma = dot(emissive_pool, luma_weights);

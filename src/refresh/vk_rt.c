@@ -1138,6 +1138,10 @@ typedef struct {
     float reserved_param;
     float capsules[VK_RT_MAX_CAPSULES][2][4];
     float rail_lights[VK_RT_MAX_RAIL_LIGHTS][3][4];
+    float map_light_count;
+    float map_light_strength;
+    float map_light_reserved[2];
+    float map_lights[VK_RT_MAX_MAP_LIGHTS][3][4];
 } vk_gpu_capsules_t;
 
 bool vk_create_rt_capsule_buffer(void)
@@ -1310,6 +1314,216 @@ static void vk_update_rt_rail_lights(const refdef_t *fd,
     slot->rail_light_count = count;
 }
 
+// One entity of the map's entity string, with what light entities and
+// their targets need.
+typedef struct {
+    char classname[64];
+    char targetname[64];
+    char target[64];
+    vec3_t origin;
+    bool has_origin;
+    float light;
+    float alt_light;
+    vec3_t color;
+    bool has_color;
+    float cone;
+    int style;
+    int alt_style;
+    float angle;
+} vk_rt_entity_t;
+
+static bool vk_rt_parse_entity(const char **data, vk_rt_entity_t *ent)
+{
+    char key[64];
+    const char *token = COM_Parse(data);
+
+    if (!*data || token[0] != '{')
+        return false;
+    memset(ent, 0, sizeof(*ent));
+    while (1) {
+        token = COM_Parse(data);
+        if (!*data)
+            return false;
+        if (token[0] == '}')
+            return true;
+        Q_strlcpy(key, token, sizeof(key));
+        token = COM_Parse(data);
+        if (!*data)
+            return false;
+        if (!strcmp(key, "classname"))
+            Q_strlcpy(ent->classname, token, sizeof(ent->classname));
+        else if (!strcmp(key, "targetname"))
+            Q_strlcpy(ent->targetname, token, sizeof(ent->targetname));
+        else if (!strcmp(key, "target"))
+            Q_strlcpy(ent->target, token, sizeof(ent->target));
+        else if (!strcmp(key, "origin"))
+            ent->has_origin = sscanf(token, "%f %f %f", &ent->origin[0],
+                                     &ent->origin[1], &ent->origin[2]) == 3;
+        else if (!strcmp(key, "light"))
+            ent->light = Q_atof(token);
+        else if (!strcmp(key, "_light"))
+            ent->alt_light = Q_atof(token);
+        else if (!strcmp(key, "_color"))
+            ent->has_color = sscanf(token, "%f %f %f", &ent->color[0],
+                                    &ent->color[1], &ent->color[2]) == 3;
+        else if (!strcmp(key, "_cone"))
+            ent->cone = Q_atof(token);
+        else if (!strcmp(key, "style"))
+            ent->style = Q_atoi(token);
+        else if (!strcmp(key, "_style"))
+            ent->alt_style = Q_atoi(token);
+        else if (!strcmp(key, "angle"))
+            ent->angle = Q_atof(token);
+    }
+}
+
+void vk_free_rt_map_lights(void)
+{
+    Z_Freep(&vk.world.map_lights);
+    vk.world.map_light_count = 0;
+}
+
+// Reads the map's light entities (vk_rt_map_lights) the way the Quake II
+// light compiler (qrad3) does: brightness from "light" or "_light", 300 if
+// neither, color from "_color", style from "_style" or "style", and a
+// spotlight for a light with a target or of class light_spot, with a cone
+// of "_cone" degrees (10 if none) toward the target or along "angle".
+// Most maps keep their light entities in the entity string after
+// compiling, though the game removes them.
+void vk_load_rt_map_lights(const bsp_t *bsp)
+{
+    vk_rt_entity_t ent;
+    const char *data;
+    uint32_t total = 0;
+
+    vk_free_rt_map_lights();
+    if (!bsp || !bsp->entitystring)
+        return;
+
+    data = bsp->entitystring;
+    while (data && vk_rt_parse_entity(&data, &ent))
+        if (!strncmp(ent.classname, "light", 5) && ent.has_origin)
+            total++;
+    if (!total)
+        return;
+    total = min(total, 4096);
+    vk.world.map_lights = Z_Mallocz(total * sizeof(*vk.world.map_lights));
+
+    data = bsp->entitystring;
+    while (data && vk.world.map_light_count < total &&
+           vk_rt_parse_entity(&data, &ent)) {
+        if (strncmp(ent.classname, "light", 5) || !ent.has_origin)
+            continue;
+        vk_rt_map_light_t *light =
+            &vk.world.map_lights[vk.world.map_light_count];
+        float intensity = ent.light ? ent.light : ent.alt_light;
+        if (!intensity)
+            intensity = 300.0f;
+        if (intensity <= 0.0f)
+            continue;
+        VectorCopy(ent.origin, light->origin);
+        light->intensity = intensity;
+        VectorSet(light->color, 1.0f, 1.0f, 1.0f);
+        if (ent.has_color) {
+            float peak = max(ent.color[0], max(ent.color[1], ent.color[2]));
+            if (peak > 0.0f)
+                VectorScale(ent.color, 1.0f / peak, light->color);
+        }
+        int style = ent.alt_style ? ent.alt_style : ent.style;
+        light->style = Q_clip(style, 0, MAX_LIGHTSTYLES - 1);
+        light->spot_cos = -2.0f;
+        if (ent.target[0] || !strcmp(ent.classname, "light_spot")) {
+            vec3_t dir = { 0.0f, 0.0f, 0.0f };
+            bool found = false;
+            if (ent.target[0]) {
+                // the target can come before or after the light
+                vk_rt_entity_t target;
+                const char *scan = bsp->entitystring;
+                while (scan && vk_rt_parse_entity(&scan, &target)) {
+                    if (target.has_origin &&
+                        !strcmp(target.targetname, ent.target)) {
+                        VectorSubtract(target.origin, ent.origin, dir);
+                        found = true;
+                        break;
+                    }
+                }
+            } else if (ent.angle == -1.0f) {
+                VectorSet(dir, 0.0f, 0.0f, 1.0f);
+                found = true;
+            } else if (ent.angle == -2.0f) {
+                VectorSet(dir, 0.0f, 0.0f, -1.0f);
+                found = true;
+            } else {
+                float yaw = DEG2RAD(ent.angle);
+                VectorSet(dir, cosf(yaw), sinf(yaw), 0.0f);
+                found = true;
+            }
+            if (found && VectorNormalize(dir) > 0.0f) {
+                float cone = ent.cone ? ent.cone : 10.0f;
+                VectorCopy(dir, light->spot_dir);
+                light->spot_cos = cosf(DEG2RAD(Q_clipf(cone, 0.0f, 90.0f)));
+            }
+        }
+        vk.world.map_light_count++;
+    }
+    Com_DPrintf("Vulkan RT map lights: %u\n", vk.world.map_light_count);
+}
+
+// The map lights that matter most for this view: those whose reach comes
+// nearest to it, their brightness scaled by their light style, so that
+// flickering, pulsing and switched lights do what they do in the lightmap.
+static void vk_update_rt_map_lights(const refdef_t *fd,
+                                    vk_gpu_capsules_t *slot)
+{
+    float strength = vk_rt_map_lights ?
+        Cvar_ClampValue(vk_rt_map_lights, 0.0f, 1.0f) : 0.0f;
+    float scores[VK_RT_MAX_MAP_LIGHTS];
+    uint32_t picked[VK_RT_MAX_MAP_LIGHTS];
+    uint32_t count = 0;
+
+    slot->map_light_count = 0.0f;
+    slot->map_light_strength = strength;
+    if (strength <= 0.0f || !fd || (fd->rdflags & RDF_NOWORLDMODEL))
+        return;
+
+    for (uint32_t i = 0; i < vk.world.map_light_count; i++) {
+        const vk_rt_map_light_t *light = &vk.world.map_lights[i];
+        float brightness = fd->lightstyles ?
+            fd->lightstyles[light->style].white : 1.0f;
+        if (brightness <= 0.0f)
+            continue;
+        float score = Distance(fd->vieworg, light->origin) -
+            light->intensity;
+        uint32_t at = count;
+        while (at > 0 && scores[at - 1] > score)
+            at--;
+        if (at >= VK_RT_MAX_MAP_LIGHTS)
+            continue;
+        uint32_t last = min(count, VK_RT_MAX_MAP_LIGHTS - 1);
+        for (uint32_t j = last; j > at; j--) {
+            scores[j] = scores[j - 1];
+            picked[j] = picked[j - 1];
+        }
+        scores[at] = score;
+        picked[at] = i;
+        if (count < VK_RT_MAX_MAP_LIGHTS)
+            count++;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        const vk_rt_map_light_t *light = &vk.world.map_lights[picked[i]];
+        float (*out)[4] = slot->map_lights[i];
+        VectorCopy(light->origin, out[0]);
+        out[0][3] = light->intensity;
+        VectorCopy(light->color, out[1]);
+        out[1][3] = fd->lightstyles ?
+            fd->lightstyles[light->style].white : 1.0f;
+        VectorCopy(light->spot_dir, out[2]);
+        out[2][3] = light->spot_cos;
+    }
+    slot->map_light_count = (float)count;
+}
+
 // Fills this frame's slot with the capsules of the models nearest to the
 // view and the rail lights. With vk_rt_entity_shadows 0 there are no
 // capsules and the shaders skip them altogether.
@@ -1322,6 +1536,7 @@ void vk_update_rt_capsules(const refdef_t *fd)
         ((byte *)vk.rt_capsule_mapped +
          vk_rt_capsule_slot() * vk.rt_capsule_stride);
     vk_update_rt_rail_lights(fd, slot);
+    vk_update_rt_map_lights(fd, slot);
     slot->contact_strength = vk_world_rt_contact_shadows() ?
         Cvar_ClampValue(vk_contact_shadows, 0.0f, 1.0f) : 0.0f;
     slot->contact_length = 56.0f;

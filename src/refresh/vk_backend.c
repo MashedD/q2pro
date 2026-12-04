@@ -82,6 +82,7 @@ cvar_t *vk_rt_entity_shadows;
 cvar_t *vk_refraction;
 cvar_t *vk_contact_shadows;
 cvar_t *vk_rt_rail_light;
+cvar_t *vk_rt_map_lights;
 cvar_t *vk_rt_emissive_halo;
 cvar_t *vk_rt_emissive_flicker;
 cvar_t *vk_rt_reflections;
@@ -501,6 +502,7 @@ void vk_free_world(void)
     vk_destroy_acceleration_structure(&vk.world.rt_blas);
     vk_destroy_buffer(&vk.world.rt_indices);
     vk.world.rt_index_count = 0;
+    vk_free_rt_map_lights();
     if (vk.world.rt_ao_framebuffer) {
         vk.DestroyFramebuffer(vk.device, vk.world.rt_ao_framebuffer, NULL);
         vk.world.rt_ao_framebuffer = VK_NULL_HANDLE;
@@ -2622,6 +2624,7 @@ bool VKR_Init(bool total)
     vk_rt_entity_shadows = Cvar_Get("vk_rt_entity_shadows", "0",
                                     CVAR_ARCHIVE);
     vk_rt_rail_light = Cvar_Get("vk_rt_rail_light", "0", CVAR_ARCHIVE);
+    vk_rt_map_lights = Cvar_Get("vk_rt_map_lights", "0", CVAR_ARCHIVE);
     vk_rt_debug = Cvar_Get("vk_rt_debug", "0", 0);
 #if USE_DEBUG
     vk_showstats = Cvar_Get("gl_showstats", "0", 0);

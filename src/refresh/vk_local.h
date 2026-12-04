@@ -70,6 +70,23 @@ the Free Software Foundation; either version 2 of the License, or
 // Rail paths that light the world for a moment (vk_rt_rail_light), kept
 // in the same per-frame slot as the capsules.
 #define VK_RT_MAX_RAIL_LIGHTS 4
+// The map's own lights nearest the view (vk_rt_map_lights), in the same
+// slot.
+#define VK_RT_MAX_MAP_LIGHTS 16
+
+// A light entity of the map, as the light compiler saw it: brightness in
+// its units (the light reaches that far), color scaled to a peak of 1, the
+// light style that dims or switches it, and for spotlights the direction
+// and the cosine of the cone's half angle (-2 for lights that shine all
+// around).
+typedef struct {
+    vec3_t origin;
+    float intensity;
+    vec3_t color;
+    int style;
+    vec3_t spot_dir;
+    float spot_cos;
+} vk_rt_map_light_t;
 #endif
 
 typedef struct {
@@ -320,6 +337,8 @@ typedef struct {
     vk_buffer_t rt_light_indices;
     bool surface_lights_ready;
 #if USE_VULKAN_RAYTRACING
+    vk_rt_map_light_t *map_lights;
+    uint32_t map_light_count;
     vk_buffer_t rt_indices;
     uint32_t rt_index_count;
     vk_acceleration_structure_t rt_blas;
@@ -959,6 +978,7 @@ extern cvar_t *vk_rt_emissive_motes;
 extern cvar_t *vk_rt_energy_collapse;
 extern cvar_t *vk_rt_entity_shadows;
 extern cvar_t *vk_rt_rail_light;
+extern cvar_t *vk_rt_map_lights;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;
 extern cvar_t *vk_rt_impact_marks;
@@ -1197,6 +1217,8 @@ void vk_update_rt_ao_descriptor(void);
 bool vk_create_rt_capsule_buffer(void);
 void vk_destroy_rt_capsule_buffer(void);
 void vk_update_rt_capsules(const refdef_t *fd);
+void vk_load_rt_map_lights(const bsp_t *bsp);
+void vk_free_rt_map_lights(void);
 void vk_bind_rt_descriptor(VkCommandBuffer cmd, VkPipelineLayout layout,
                            uint32_t set_index);
 #if USE_VULKAN_RAYTRACING
