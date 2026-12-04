@@ -1083,6 +1083,21 @@ vk_rt_rail_light::
     with ‘vk_rt_entity_shadows’ models cast shadows from it too. Up to 4
     shots at once. Default value is 0 (disabled).
 
+vk_rt_map_lights::
+    A darker, harder look in the style of games lit in real time, from 0 to
+    1. The lights that made the map's lightmap, its light entities and its
+    glowing surfaces, become lights again; the lightmap stays the light,
+    they only say where it comes from. Players and other models cast
+    shadows from them (with ‘vk_rt_entity_shadows’, which also sets how
+    many models), material maps (‘vk_rt_materials’) show their relief lit
+    from where the light comes, surfaces get highlights where the light
+    reflects toward the eye (with ‘vk_rt_specular’), and dim places get
+    dimmer. Light styles dim, flicker and switch the lights as in the
+    lightmap. The 16 light entities nearest the view are used; maps whose
+    light entities were removed when compiling get only the glowing
+    surfaces. Needs ray tracing and ‘vk_pixel_lightmaps 2’. Default value
+    is 0 (disabled).
+
 vk_rt_light_ripples::
     Animated rings of light around strong dynamic lights. Default value is
     0.6.

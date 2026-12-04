@@ -17,6 +17,11 @@ All notable changes to this fork are documented here. The format follows
 - `vk_rt_rail_light` lets a railgun shot light the room along its path for
   a moment, with ray-traced shadows. The Ray-Traced Lighting menu has a
   "rail light" entry.
+- `vk_rt_map_lights` gives a darker, harder look in the Vulkan renderer
+  with ray tracing: the map's light entities and glowing surfaces make
+  players and models cast shadows, light the relief of material maps and
+  put highlights on surfaces, and dim places get dimmer. The Ray-Traced
+  Lighting menu has a "map lights (dark look)" entry.
 - `gl_heathaze` makes the air shimmer above lava, behind rockets and around
   explosions, in both the OpenGL (GLSL) and Vulkan renderers. The effects
   menu has a "heat haze" entry.

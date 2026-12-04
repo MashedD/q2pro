@@ -1462,6 +1462,7 @@ static bool vk_build_world_mesh(bsp_t *bsp, const refdef_t *fd)
         } else {
             vk.world.rt_index_count = rt_index_count;
             rt_ok = true;
+            vk_load_rt_map_lights(bsp);
             if (!vk_upload_surface_light_storage()) {
                 Com_WPrintf("Couldn't upload Vulkan RT lights for static "
                             "bake: %s; using runtime lighting fallback\n",
