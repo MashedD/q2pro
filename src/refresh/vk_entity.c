@@ -262,6 +262,7 @@ static void vk_draw_alias_cel_edges(VkCommandBuffer cmd,
 
     Vector4Set(push.color, 0.0f, 0.0f, 0.0f, alpha);
     Vector4Clear(push.shadedir);
+    push.spec_eye[3] = 0.0f;
     push.shellscale = width * world_per_pixel / entity_scale;
     push.depthscale = (ent->flags & RF_DEPTHHACK) ? 0.25f : 1.0f;
     push.intensity = 1.0f;
@@ -318,6 +319,7 @@ static void vk_draw_alias_outlines(VkCommandBuffer cmd,
     Vector4Clear(outline.skin_tint);
     Vector4Set(outline.color, 0.0f, 0.0f, 0.0f, 1.0f);
     Vector4Clear(outline.shadedir);
+    outline.spec_eye[3] = 0.0f;
     outline.depthscale = 0.0f;
 
     vk_bind_pipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -511,6 +513,199 @@ static void vk_draw_alias_shadow(const entity_t *ent, const refdef_t *fd,
                               model, &push, count_stats);
 }
 
+// Specular highlights on models (vk_model_specular): the lights near a
+// model that make it shine, the strongest first. Quake II lights models
+// with one color taken from the lightmap under them, so they look matte
+// whatever stands around them. A model gets a highlight from the four
+// lights that give it the most, where they face its surface and the
+// camera, as metal and skin did in games lit in real time.
+
+#define SPEC_CANDIDATES 6
+
+// The light at a model, in the light compiler's units, is dim: 0.25 under
+// a lamp of 300 that is 240 units away. Highlights are brighter than the
+// light the surface spreads around, so it is scaled up.
+#define SPEC_GAIN       6.0f
+
+typedef struct {
+    vec3_t origin;
+    vec3_t color;       // peak 1
+    float energy;       // how bright it is at the model
+} vk_spec_light_t;
+
+// Keeps the brightest lights at the model, up to max, sorted brightest
+// first.
+static void vk_spec_keep(vk_spec_light_t *kept, int max, int *count,
+                         const vec3_t origin, const vec3_t color,
+                         float energy)
+{
+    if (energy <= 0.0f)
+        return;
+    int i = *count;
+    if (i == max) {
+        if (kept[max - 1].energy >= energy)
+            return;
+        i--;
+    } else {
+        (*count)++;
+    }
+    for (; i > 0 && kept[i - 1].energy < energy; i--)
+        kept[i] = kept[i - 1];
+
+    float peak = max(max(color[0], color[1]), color[2]);
+    VectorCopy(origin, kept[i].origin);
+    if (peak > 0.0f)
+        VectorScale(color, 1.0f / peak, kept[i].color);
+    else
+        VectorSet(kept[i].color, 1.0f, 1.0f, 1.0f);
+    kept[i].energy = energy;
+}
+
+// Whether the world leaves the line from a model to a light open. The
+// lamp itself often sits in its fixture, so the last units are not
+// checked.
+static bool vk_spec_light_visible(const vec3_t from, const vec3_t to)
+{
+    bsp_t *bsp = vk.world.cache;
+    lightpoint_t point;
+    vec3_t dir, end;
+
+    if (!bsp || !bsp->nodes)
+        return true;
+    VectorSubtract(to, from, dir);
+    float length = VectorNormalize(dir);
+    if (length <= 12.0f)
+        return true;
+    VectorMA(from, length - 8.0f, dir, end);
+    BSP_LightPoint(&point, from, end, bsp->nodes,
+                   vk.world.nolm_mask | SURF_TRANS_MASK);
+    return !point.surf || point.fraction >= 0.995f;
+}
+
+static void vk_spec_map_lights(const entity_t *ent, const refdef_t *fd,
+                               vk_spec_light_t *kept, int *count)
+{
+#if USE_VULKAN_RAYTRACING
+    if (!vk_world_rt_lighting())
+        return;
+
+    uint32_t total = vk.world.map_lights ?
+        min(vk.world.map_light_count, VK_RT_MAX_MAP_LIGHTS) : 0;
+    for (uint32_t i = 0; i < total; i++) {
+        const vk_rt_map_light_t *light = &vk.world.map_lights[i];
+        vec3_t delta;
+        VectorSubtract(ent->origin, light->origin, delta);
+        float distance = VectorLength(delta);
+        // the light compiler's linear falloff, in 1/255 of the light
+        float energy = (light->intensity - distance) / 255.0f;
+        if (energy <= 0.0f)
+            continue;
+        if (fd->lightstyles)
+            energy *= fd->lightstyles[light->style].white;
+        if (light->spot_cos > -1.5f && distance > 1.0f) {
+            float c = DotProduct(delta, light->spot_dir) / distance;
+            energy *= Q_clipf((c - light->spot_cos) / 0.05f + 1.0f,
+                              0.0f, 1.0f);
+        }
+        vk_spec_keep(kept, SPEC_CANDIDATES, count, light->origin,
+                     light->color, energy);
+    }
+
+    // glowing surfaces shine to their front
+    for (uint32_t i = 0; i < vk.world.surface_light_count; i++) {
+        const vk_surface_light_t *light = &vk.world.surface_lights[i];
+        vec3_t delta;
+        VectorSubtract(ent->origin, light->origin, delta);
+        float distance = VectorLength(delta);
+        if (distance >= light->range || distance < 1.0f)
+            continue;
+        float front = DotProduct(delta, light->normal) / distance;
+        float energy = light->strength / 255.0f *
+            (1.0f - distance / light->range) * max(front, 0.0f);
+        vk_spec_keep(kept, SPEC_CANDIDATES, count, light->origin,
+                     light->color, energy);
+    }
+
+    // the flashlight, but not on the gun that holds it
+    vec3_t origin, direction, color = { 0.0f, 0.0f, 0.0f };
+    float energy;
+    if (!(ent->flags & RF_WEAPONMODEL) &&
+        vk_rt_flashlight_light(fd, origin, direction, &energy)) {
+        vk_rt_flashlight_point(fd, ent->origin, color);
+        vk_spec_keep(kept, SPEC_CANDIDATES, count, origin, color,
+                     max(max(color[0], color[1]), color[2]));
+    }
+#endif
+}
+
+static void vk_alias_specular(const entity_t *ent, const refdef_t *fd,
+                              const vec3_t axis[3], vk_alias_push_t *push)
+{
+    vk_spec_light_t kept[SPEC_CANDIDATES];
+    int count = 0;
+
+    memset(push->spec_eye, 0, sizeof(push->spec_eye));
+    memset(push->spec_lights, 0, sizeof(push->spec_lights));
+
+    float strength = vk_model_specular ?
+        Cvar_ClampValue(vk_model_specular, 0.0f, 2.0f) : 0.0f;
+    if (strength <= 0.0f || !fd || vk.drawing_bloom ||
+        (fd->rdflags & RDF_NOWORLDMODEL) ||
+        (ent->flags & (RF_SHELL_MASK | RF_FULLBRIGHT | RF_TRACKER)) ||
+        ((ent->flags & RF_IR_VISIBLE) && (fd->rdflags & RDF_IRGOGGLES)) ||
+        (vk_fullbright && vk_fullbright->integer))
+        return;
+
+    vk_spec_map_lights(ent, fd, kept, &count);
+
+    if (vk_dynamic_lights_enabled() && fd->dlights) {
+        const dlight_t *light = fd->dlights;
+        for (int i = 0; i < fd->num_dlights; i++, light++) {
+            float energy = (light->intensity - DLIGHT_CUTOFF -
+                            Distance(light->origin, ent->origin)) / 255.0f;
+            vk_spec_keep(kept, SPEC_CANDIDATES, &count, light->origin,
+                         light->color, energy);
+        }
+    }
+
+    // the brightest lights that the world does not hide, less the next
+    // one: a light that takes the place of another fades in and out as
+    // the model moves, rather than its highlight switching on at once
+    vk_spec_light_t shine[VK_SPEC_LIGHTS + 1];
+    int shine_count = 0;
+    for (int i = 0; i < count && shine_count < VK_SPEC_LIGHTS + 1; i++)
+        if (vk_spec_light_visible(ent->origin, kept[i].origin))
+            shine[shine_count++] = kept[i];
+    float left_out = shine_count > VK_SPEC_LIGHTS ?
+        shine[VK_SPEC_LIGHTS].energy : 0.0f;
+    shine_count = min(shine_count, VK_SPEC_LIGHTS);
+    if (!shine_count)
+        return;
+
+    // into the model's own space, where the vertex shader has its
+    // positions and normals: the axes may be scaled or mirrored
+    vec3_t delta;
+    for (int i = 0; i < shine_count; i++) {
+        float energy = shine[i].energy - left_out;
+        uint32_t bits = 0;
+        for (int j = 0; j < 3; j++) {
+            float c = Q_clipf(shine[i].color[j] * energy * SPEC_GAIN * 0.5f,
+                              0.0f, 1.0f);
+            bits |= (uint32_t)Q_rint(c * 255.0f) << (j * 8);
+        }
+        VectorSubtract(shine[i].origin, ent->origin, delta);
+        for (int j = 0; j < 3; j++)
+            push->spec_lights[i][j] = DotProduct(delta, axis[j]) /
+                DotProduct(axis[j], axis[j]);
+        memcpy(&push->spec_lights[i][3], &bits, sizeof(bits));
+    }
+    VectorSubtract(fd->vieworg, ent->origin, delta);
+    for (int j = 0; j < 3; j++)
+        push->spec_eye[j] = DotProduct(delta, axis[j]) /
+            DotProduct(axis[j], axis[j]);
+    push->spec_eye[3] = strength;
+}
+
 static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
 {
     vk_model_t *model = vk_model_for_handle(ent->model);
@@ -609,6 +804,7 @@ static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
     } else {
         Vector4Clear(push.skin_tint);
     }
+    vk_alias_specular(ent, fd, axis, &push);
 
     for (int i = 0; i < model->alias_batch_count; i++) {
         const vk_alias_batch_t *batch = &model->alias_batches[i];
@@ -655,6 +851,7 @@ static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
                 vk_alias_push_t glow_push = push;
                 // Glowmaps are added untinted, as in the OpenGL renderer.
                 Vector4Clear(glow_push.skin_tint);
+                glow_push.spec_eye[3] = 0.0f;
 
                 glow_push.intensity = vk_glowmap_intensity();
                 vk_draw_alias_pass(cmd, vk.drawing_bloom ? vk.alias_bloom_pipeline :

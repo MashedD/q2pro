@@ -88,6 +88,7 @@ cvar_t *vk_rt_contact_rays;
 cvar_t *vk_rt_flashlight;
 cvar_t *vk_rt_light_shafts;
 cvar_t *vk_color_grade;
+cvar_t *vk_model_specular;
 cvar_t *vk_rt_map_shadows;
 cvar_t *vk_rt_emissive_halo;
 cvar_t *vk_rt_emissive_flicker;
@@ -2642,6 +2643,7 @@ bool VKR_Init(bool total)
     vk_rt_flashlight = Cvar_Get("vk_rt_flashlight", "0", CVAR_ARCHIVE);
     vk_rt_light_shafts = Cvar_Get("vk_rt_light_shafts", "0", CVAR_ARCHIVE);
     vk_color_grade = Cvar_Get("vk_color_grade", "0", CVAR_ARCHIVE);
+    vk_model_specular = Cvar_Get("vk_model_specular", "0", CVAR_ARCHIVE);
     vk_rt_map_shadows = Cvar_Get("vk_rt_map_shadows", "0", CVAR_ARCHIVE);
     vk_rt_debug = Cvar_Get("vk_rt_debug", "0", 0);
 #if USE_DEBUG
