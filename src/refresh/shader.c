@@ -19,7 +19,8 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "gl.h"
 #include "common/sizebuf.h"
 
-#define MAX_SHADER_CHARS    4096
+// the contact shadow pass alone is close to 4096
+#define MAX_SHADER_CHARS    8192
 
 #define GLSL(x)     SZ_Write(buf, CONST_STR_LEN(#x "\n"));
 #define GLSF(x)     SZ_Write(buf, CONST_STR_LEN(x))
@@ -519,6 +520,8 @@ static void write_contact_shadow(sizebuf_t *buf)
             float occlusion = 0.0;
             float seen = 0.0;
 
+            float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+
             for (int k = 0; k < 8; k++) {
                 float angle = (float(k) + 0.5) * 0.7853982;
                 vec3 side = cos(angle) * u_heightfog_end.xyz + sin(angle) * u_vieworg.xyz;
@@ -535,7 +538,7 @@ static void write_contact_shadow(sizebuf_t *buf)
                 vec3 last_q = origin;
                 vec2 last_uv = uv;
                 for (int i = 1; i <= 8; i++) {
-                    float t = len * (float(i) - 0.25 - 0.5 * (float(k) + 0.5) * 0.125) / 8.0;
+                    float t = len * (float(i) - 0.25 - 0.5 * fract((float(k) + 0.5) * 0.125 + jitter)) / 8.0;
                     vec3 q = origin + dir * t;
                     if (q.z > -1.0) {
                         through = last_t / len;
