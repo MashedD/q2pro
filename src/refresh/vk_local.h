@@ -497,6 +497,8 @@ typedef char vk_world_pixel_lm_scale_offset_check[
 typedef char vk_world_pixel_rt_params_offset_check[
     offsetof(vk_world_pixel_push_t, rt_params) == 240 ? 1 : -1];
 
+#define VK_SPEC_LIGHTS 4
+
 typedef struct {
     mat4_t mvp;
     float color[4];
@@ -511,11 +513,17 @@ typedef struct {
     float _pad2[2];         // skin_tint starts on a 16-byte boundary
     float skin_tint[4];     // rgb multiplier, alpha 1 when tinted
     float skin_tint_dark[4]; // rgb, alpha = gamma; 0 tints the lit color
+    // specular highlights (vk_model_specular), in the model's own space:
+    // the eye, its w the strength (0 for none), then for each light its
+    // origin, its w the bits of its color times how bright it is at the
+    // model, halved, in RGBA8
+    float spec_eye[4];
+    float spec_lights[VK_SPEC_LIGHTS][4];
 } vk_alias_push_t;
 
 // Must match the push block of vk_alias.vert and vk_alias*.frag.
 typedef char vk_alias_push_size_check[
-    sizeof(vk_alias_push_t) == 176 ? 1 : -1];
+    sizeof(vk_alias_push_t) == 256 ? 1 : -1];
 
 typedef struct {
     mat4_t mvp;
@@ -1021,6 +1029,7 @@ extern cvar_t *vk_rt_contact_rays;
 extern cvar_t *vk_rt_flashlight;
 extern cvar_t *vk_rt_light_shafts;
 extern cvar_t *vk_color_grade;
+extern cvar_t *vk_model_specular;
 extern cvar_t *vk_rt_map_shadows;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;

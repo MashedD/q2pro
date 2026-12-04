@@ -1016,6 +1016,17 @@ vk_color_grade::
     view to a separate target first when no other effect does. Default
     value is 0 (disabled).
 
+vk_model_specular::
+    Highlights on models in the Vulkan renderer, from 0 to 2: weapons,
+    players, monsters and items shine where the lights near them face
+    their surface and the camera. Each model gets them from the four
+    lights that give it the most and that the world does not hide:
+    dynamic lights, such as muzzle flashes, rockets and explosions, and
+    with ray-traced lighting also the map's lamps, glowing surfaces and
+    the flashlight. Skins have no gloss maps, so brighter parts of a skin
+    shine more. Shells, fullbright models and the view under IR goggles
+    get none. Default value is 0 (disabled).
+
 vk_perf_stats::
     1 prints a line per second with the present mode, frames in flight and
     the number of draws, batches and binds per category. 2 instead prints

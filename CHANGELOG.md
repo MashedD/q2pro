@@ -15,6 +15,10 @@ All notable changes to this fork are documented here. The format follows
 - `vk_color_grade` gives the whole view in the Vulkan renderer a darker,
   harder grade: less color, no blue cast in the shadows and deeper
   shadows. The effects menu has a "color grade" entry.
+- `vk_model_specular` gives weapons, players, monsters and items in the
+  Vulkan renderer highlights from the lights near them: dynamic lights,
+  and with ray tracing the map's lamps, glowing surfaces and the
+  flashlight. The effects menu has a "model highlights" entry.
 
 ## [1.8.0] - 2026-12-04
 
