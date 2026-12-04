@@ -453,6 +453,7 @@ if vulkan.found()
   refresh_src += ['src/refresh/vk_postprocess.c']
   refresh_src += ['src/refresh/vk_draw2d.c']
   refresh_src += ['src/refresh/vk_texture.c']
+  refresh_src += ['src/refresh/vk_material.c']
   refresh_src += ['src/refresh/vk_pipeline.c']
   refresh_src += ['src/refresh/vk_model.c']
   config.set10('USE_VULKAN', true)

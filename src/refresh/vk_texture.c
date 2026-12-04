@@ -333,6 +333,10 @@ static void vk_update_texture_descriptors(void)
         VkSampler sampler = i < (uint32_t)r_numImages ?
             vk_sampler_for_image(&r_images[i]) : vk.sampler;
         vk_update_texture_descriptor_with_sampler(&vk.textures[i], sampler);
+#if USE_VULKAN_RAYTRACING
+        vk_update_texture_descriptor_with_sampler(&vk.material_generated[i],
+                                                  vk.sampler);
+#endif
     }
 
     vk_update_texture_descriptor_with_sampler(&vk.raw_texture,
@@ -669,6 +673,11 @@ bool vk_upload_texture(image_t *image, byte *pic)
     uint32_t scaled_height = height;
     byte *scaled = pic;
 
+#if USE_VULKAN_RAYTRACING
+    // from the texels as loaded, before gamma and upscaling
+    if (ptr >= first && ptr < last)
+        vk_make_material_map(image, index, pic);
+#endif
     vk_color_transform_texture(pic, width, height, image->type, image->flags);
 
     int upscale_level = vk_upscale_level(width, height, image->type, image->flags);
@@ -776,6 +785,10 @@ void vk_destroy_texture(image_t *image)
         vk_destroy_texture_resource(&vk.textures[index]);
     if (index2 && index2 < MAX_RIMAGES && index2 != index)
         vk_destroy_texture_resource(&vk.textures[index2]);
+#if USE_VULKAN_RAYTRACING
+    if (index && index < MAX_RIMAGES)
+        vk_destroy_texture_resource(&vk.material_generated[index]);
+#endif
     image->texnum = image->texnum2 = 0;
 }
 

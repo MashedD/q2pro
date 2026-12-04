@@ -801,8 +801,9 @@ bool vk_create_frame_resources(void)
     }
 #endif
 
+    // textures, their glow maps, and material maps made from them
     const uint32_t texture_descriptor_count =
-        MAX_RIMAGES * 2 + VK_MAX_CUBEMAPS * 6 + 17;
+        MAX_RIMAGES * 3 + VK_MAX_CUBEMAPS * 6 + 17;
     VkDescriptorPoolSize pool_sizes[4] = { {
         .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         .descriptorCount = texture_descriptor_count,
