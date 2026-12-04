@@ -591,6 +591,9 @@ bool vk_create_ssr_pipeline(void)
           vk.swapchain_extent.width, vk.swapchain_extent.height },
         { &vk.contact_pipeline, vk_contact_frag_spv, sizeof(vk_contact_frag_spv),
           vk.swapchain_extent.width, vk.swapchain_extent.height },
+        { &vk.heathaze_depth_pipeline, vk_heathaze_depth_frag_spv,
+          sizeof(vk_heathaze_depth_frag_spv),
+          vk.swapchain_extent.width, vk.swapchain_extent.height },
     };
     bool ok = true;
     for (size_t i = 0; i < q_countof(passes) && ok; i++) {

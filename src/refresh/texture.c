@@ -1212,6 +1212,8 @@ bool GL_InitFramebuffers(void)
 
     bool contact = gl_contact_shadows->value > 0 &&
         gl_contact_shadows_screen->integer;
+    // heat haze reads it too, to leave alone what is in front of the air
+    bool depth = contact || gl_heathaze->value > 0;
 
     if (gl_waterwarp->integer || gl_bloom->integer ||
         gl_heathaze->value > 0 || contact) {
@@ -1242,23 +1244,23 @@ bool GL_InitFramebuffers(void)
     qglFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scene_w ? TEXNUM_PP_SCENE : GL_NONE, 0);
     qglFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, bloom_w ? TEXNUM_PP_BLOOM : GL_NONE, 0);
 
-    // Contact shadows read the depth buffer afterwards, so then it is a
-    // texture rather than a renderbuffer.
+    // Contact shadows and heat haze read the depth buffer afterwards, so
+    // then it is a texture rather than a renderbuffer.
     qglBindRenderbuffer(GL_RENDERBUFFER, gl_static.renderbuffer);
     qglRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8,
-                           contact ? 0 : scene_w, contact ? 0 : scene_h);
+                           depth ? 0 : scene_w, depth ? 0 : scene_h);
     qglBindRenderbuffer(GL_RENDERBUFFER, 0);
 
     GL_ForceTexture(TMU_TEXTURE, TEXNUM_PP_DEPTH);
     qglTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8,
-                  contact ? glr.fd.width : 0, contact ? glr.fd.height : 0, 0,
+                  depth ? glr.fd.width : 0, depth ? glr.fd.height : 0, 0,
                   GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    if (contact) {
+    if (depth) {
         qglFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, GL_NONE);
         qglFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, TEXNUM_PP_DEPTH, 0);
     } else {

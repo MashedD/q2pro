@@ -1343,9 +1343,13 @@ gl_heathaze::
     explosions, from 0 to 1. The 3D view is drawn again through a moving
     distortion over each source, up to 16 nearest ones, so the cost is small
     and independent of the map. Lava is only shimmered where nothing that
-    is lit by a lightmap stands between it and the viewer. Works with the
-    GLSL backend and with Vulkan, not under water. Default value is 0
-    (disabled).
+    is lit by a lightmap stands between it and the viewer. What is drawn
+    nearer than the hot air, such as a door frame beside lava, is left
+    straight: the depth buffer tells where it stands. With Vulkan that
+    needs MSAA off (‘gl_multisamples’ 0) and costs one more pass over the
+    view in frames with a source; with MSAA everything in a source's area
+    is distorted. Works with the GLSL backend and with Vulkan, not under
+    water. Default value is 0 (disabled).
 
 gl_contact_shadows::
     Darkens the floor under ledges, in corners and where walls meet it,

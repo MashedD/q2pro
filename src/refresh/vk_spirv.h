@@ -79,6 +79,10 @@ static const uint32_t vk_contact_frag_spv[] =
 #include "vk_contact_frag_spv.h"
 ;
 
+static const uint32_t vk_heathaze_depth_frag_spv[] =
+#include "vk_heathaze_depth_frag_spv.h"
+;
+
 static const uint32_t vk_color3d_vert_spv[] =
 #include "vk_color3d_vert_spv.h"
 ;

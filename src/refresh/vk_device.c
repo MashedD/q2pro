@@ -1135,6 +1135,10 @@ void vk_destroy_swapchain(void)
         vk.DestroyPipeline(vk.device, vk.contact_pipeline, NULL);
         vk.contact_pipeline = VK_NULL_HANDLE;
     }
+    if (vk.heathaze_depth_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.heathaze_depth_pipeline, NULL);
+        vk.heathaze_depth_pipeline = VK_NULL_HANDLE;
+    }
 
     if (vk.bloom_downscale_pipeline) {
         vk.DestroyPipeline(vk.device, vk.bloom_downscale_pipeline, NULL);
@@ -1384,6 +1388,10 @@ void vk_destroy_swapchain(void)
         vk.DestroyFramebuffer(vk.device, vk.contact_framebuffer, NULL);
         vk.contact_framebuffer = VK_NULL_HANDLE;
     }
+    if (vk.haze_framebuffer) {
+        vk.DestroyFramebuffer(vk.device, vk.haze_framebuffer, NULL);
+        vk.haze_framebuffer = VK_NULL_HANDLE;
+    }
     if (vk.ssr_framebuffer) {
         vk.DestroyFramebuffer(vk.device, vk.ssr_framebuffer, NULL);
         vk.ssr_framebuffer = VK_NULL_HANDLE;
@@ -1400,6 +1408,7 @@ void vk_destroy_swapchain(void)
     vk_destroy_texture_resource(&vk.ssr_resolve_texture);
     vk_destroy_texture_resource(&vk.refraction_texture);
     vk_destroy_texture_resource(&vk.contact_texture);
+    vk_destroy_texture_resource(&vk.haze_texture);
     vk_destroy_texture_resource(&vk.blur_texture);
     vk.scene_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.bloom_source_layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1408,6 +1417,7 @@ void vk_destroy_swapchain(void)
     vk.ssr_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.refraction_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.contact_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    vk.haze_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.ssr_resolve_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     vk.ssr_ready = false;

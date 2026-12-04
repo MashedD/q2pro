@@ -169,6 +169,7 @@ static bool haze_project(const refdef_t *fd, const haze_view_t *view,
     source->center[1] = 0.5f - 0.5f * y;
     source->radius[0] = 0.5f * radius / (depth * view->tan_x);
     source->radius[1] = 0.5f * radius / (depth * view->tan_y);
+    source->front = max(depth - radius, 0.0f);
 
     // Right in front of the viewer a source would fill the screen and swim
     // the whole view: keep it to a part of the screen and fade it out.

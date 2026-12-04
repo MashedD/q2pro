@@ -321,6 +321,125 @@ typedef struct {
     float source[4];
 } vk_haze_push_t;
 
+static haze_source_t vk_haze_sources[HAZE_MAX_SOURCES];
+static int vk_haze_count;
+
+// The scene with distance in alpha for the heat haze, made the first time
+// it is needed.
+static bool vk_create_haze_target(void)
+{
+    static bool warned;
+
+    if (vk.haze_framebuffer)
+        return true;
+    if (warned)
+        return false;
+
+    if (!vk_create_color_target(&vk.haze_texture, vk.scene_texture.width,
+                                vk.scene_texture.height,
+                                vk.swapchain_format, 0))
+        goto fail;
+    vk_update_texture_descriptor_with_sampler(&vk.haze_texture,
+                                              vk.postprocess_sampler);
+    vk.haze_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VkFramebufferCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
+        .renderPass = vk.bloom_render_pass,
+        .attachmentCount = 1,
+        .pAttachments = &vk.haze_texture.view,
+        .width = vk.haze_texture.width,
+        .height = vk.haze_texture.height,
+        .layers = 1,
+    };
+    VkResult result = vk.CreateFramebuffer(vk.device, &info, NULL,
+                                           &vk.haze_framebuffer);
+    if (result == VK_SUCCESS)
+        return true;
+    vk_fail_result("vkCreateFramebuffer(heat haze)", result);
+    vk_destroy_texture_resource(&vk.haze_texture);
+    vk.haze_framebuffer = VK_NULL_HANDLE;
+
+fail:
+    Com_WPrintf("Vulkan heat haze can't tell what is in front of it: %s\n",
+                Com_GetLastError());
+    warned = true;
+    return false;
+}
+
+// Finds this frame's heat haze sources, and when there are any and the
+// depth buffer can be read (MSAA off, as for contact shadows), copies the
+// scene with each pixel's distance in alpha to vk.haze_texture, after the
+// scene pass has ended. Without it the haze distorts what stands in front
+// of the hot air too, such as a door frame beside lava.
+static void vk_render_heat_haze_depth(void)
+{
+    vk.frame_haze_depth = false;
+    vk_haze_count = 0;
+    if (!vk.frame_heathaze || !vk.fd_valid)
+        return;
+
+    vk_haze_count = R_GatherHeatHaze(&vk.fd, vk.world.cache, vk_haze_sources,
+                                     HAZE_MAX_SOURCES);
+    if (!vk_haze_count || !vk.ssr_ready || !vk.heathaze_depth_pipeline ||
+        !vk.ssr_descriptor_set || !vk_create_haze_target())
+        return;
+
+    VkCommandBuffer cmd = vk.command_buffers[vk.current_image];
+    if (vk.render_pass_active) {
+        vk.CmdEndRenderPass(cmd);
+        vk.render_pass_active = false;
+    }
+    // the SSR descriptor set has the scene in binding 0 and the depth
+    // buffer in binding 1
+    vk_transition_scene(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_SHADER_READ_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_color_target(cmd, &vk.bloom_source_texture,
+                               &vk.bloom_source_layout,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_depth(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_SHADER_READ_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_color_target(cmd, &vk.haze_texture, &vk.haze_layout,
+                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+
+    const VkClearColorValue clear = { .float32 = { 0, 0, 0, 0 } };
+    vk_begin_render_pass_sized(vk.bloom_render_pass, vk.haze_framebuffer,
+                               clear, max(vk.haze_texture.width, 1),
+                               max(vk.haze_texture.height, 1));
+
+    mat4_t proj;
+    vk_projection_matrix(proj, vk.fd.fov_x, vk.fd.fov_y, vk.fd.rdflags);
+    float push[4] = { 0.0f, 0.0f, proj[10], proj[14] };
+    vk.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                       vk.heathaze_depth_pipeline);
+    vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                             vk.ssr_pipeline_layout, 0, 1,
+                             &vk.ssr_descriptor_set, 0, NULL);
+    vk.CmdPushConstants(cmd, vk.ssr_pipeline_layout,
+                        VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
+    vk.CmdDraw(cmd, 6, 1, 0, 0);
+    c.trisDrawn += 2;
+    vk.CmdEndRenderPass(cmd);
+    vk.render_pass_active = false;
+    vk_reset_bind_cache();
+    vk_transition_color_target(cmd, &vk.haze_texture, &vk.haze_layout,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_ACCESS_SHADER_READ_BIT,
+                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    vk_transition_depth(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
+    vk.frame_haze_depth = true;
+}
+
 typedef char vk_haze_push_size_check[
     sizeof(vk_haze_push_t) <= sizeof(vk_world_pixel_push_t) ? 1 : -1];
 
@@ -328,13 +447,14 @@ typedef char vk_haze_push_size_check[
 // on top of the view just put on screen and before bloom is added.
 static void vk_draw_heat_haze(void)
 {
-    haze_source_t sources[HAZE_MAX_SOURCES];
-    int count = R_GatherHeatHaze(&vk.fd, vk.world.cache, sources,
-                                 HAZE_MAX_SOURCES);
+    const haze_source_t *sources = vk_haze_sources;
+    int count = vk_haze_count;
     if (!count || !vk.render_pass_active)
         return;
 
-    const vk_texture_t *texture = &vk.scene_texture;
+    // the scene with distance in alpha, or without it the scene as it is
+    const vk_texture_t *texture = vk.frame_haze_depth ? &vk.haze_texture :
+                                                        &vk.scene_texture;
     float scale_x = texture->width / max((float)vk.swapchain_extent.width, 1.0f);
     float scale_y = texture->height / max((float)vk.swapchain_extent.height, 1.0f);
     float tex_w = max((float)texture->width, 1.0f);
@@ -373,6 +493,11 @@ static void vk_draw_heat_haze(void)
                            plume ? 0.0f : 1.0f },
                 .screen = { vk.swapchain_extent.width,
                             vk.swapchain_extent.height },
+                // where the hot air starts, as vk_heathaze_depth.frag
+                // stores distance, or 0 to distort everything
+                ._pad = { vk.frame_haze_depth ?
+                          sqrtf(Q_clipf(src->front / 4096.0f, 0.0f, 1.0f)) :
+                          0.0f },
                 .uv = {
                     base_u + u0 * span_u, base_v + v0 * span_v,
                     base_u + u1 * span_u, base_v + v1 * span_v,
@@ -688,6 +813,7 @@ void vk_finish_postprocess_scene(void)
 
     vk_render_ssr();
     vk_render_contact_shadows();
+    vk_render_heat_haze_depth();
 
     if (bloom) {
         const vec4_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
