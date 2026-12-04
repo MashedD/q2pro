@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-04
+
 ### Added
 
 - `vk_rt_light_shafts` shows light in the air in the Vulkan renderer with
@@ -23,6 +25,11 @@ All notable changes to this fork are documented here. The format follows
   world texture that has none of its own, so the relief of custom maps
   stays on their surfaces under ray-traced light as it does with a
   material pack.
+
+### Fixed
+
+- The status line of "contact shadows" in the effects menu says that they
+  are baked when the map loads, as they have been since 1.8.0.
 
 ## [1.8.0] - 2026-12-04
 
@@ -460,7 +467,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/MashedD/q2pro/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/MashedD/q2pro/compare/v1.7.5...v1.8.0
 [1.7.5]: https://github.com/MashedD/q2pro/compare/v1.7.4...v1.7.5
 [1.7.4]: https://github.com/MashedD/q2pro/compare/v1.7.3...v1.7.4
