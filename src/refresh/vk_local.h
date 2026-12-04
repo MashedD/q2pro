@@ -980,6 +980,7 @@ extern cvar_t *vk_rt_entity_shadows;
 extern cvar_t *vk_rt_rail_light;
 extern cvar_t *vk_rt_map_lights;
 extern cvar_t *vk_rt_contact_rays;
+extern cvar_t *vk_rt_flashlight;
 extern cvar_t *vk_rt_environment;
 extern cvar_t *vk_rt_fog_turbulence;
 extern cvar_t *vk_rt_impact_marks;
@@ -1192,6 +1193,7 @@ bool vk_heathaze_enabled_for_frame(void);
 bool vk_refraction_enabled_for_frame(void);
 bool vk_contact_enabled_for_frame(void);
 bool vk_world_rt_contact_shadows(void);
+bool vk_world_rt_lighting(void);
 void vk_capture_refraction(const refdef_t *fd);
 float vk_bloom_blur_sigma(void);
 uint32_t vk_bloom_downsample_value(void);
@@ -1218,6 +1220,10 @@ void vk_update_rt_ao_descriptor(void);
 bool vk_create_rt_capsule_buffer(void);
 void vk_destroy_rt_capsule_buffer(void);
 void vk_update_rt_capsules(const refdef_t *fd);
+bool vk_rt_flashlight_light(const refdef_t *fd, vec3_t origin,
+                            vec3_t direction, float *energy);
+void vk_rt_flashlight_point(const refdef_t *fd, const vec3_t point,
+                            vec3_t color);
 void vk_load_rt_map_lights(const bsp_t *bsp);
 void vk_free_rt_map_lights(void);
 void vk_bind_rt_descriptor(VkCommandBuffer cmd, VkPipelineLayout layout,
