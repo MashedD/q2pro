@@ -35,8 +35,10 @@ layout(push_constant) uniform Push {
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
 
-const int CONTACT_DIRS = 4;
-const int CONTACT_STEPS = 10;
+// 8 directions: each one blocked draws a wedge of shadow with a sharp side,
+// and with 4 the wedges stood out around pillars and models
+const int CONTACT_DIRS = 8;
+const int CONTACT_STEPS = 8;
 
 vec3 view_position(vec2 uv, float depth)
 {
@@ -72,6 +74,40 @@ vec3 nearer(vec3 p, vec3 a, vec3 b)
     return abs(a.z - p.z) < abs(b.z - p.z) ? a - p : p - b;
 }
 
+// the normal of the surface drawn at uv, where it is at s, facing the camera
+vec3 surface_normal(vec2 uv, vec3 s)
+{
+    vec2 texel = 1.0 / vec2(textureSize(depth_sampler, 0)) / pc.viewport.zw;
+    vec3 dx = nearer(s, sample_position(uv + vec2(texel.x, 0.0)),
+                        sample_position(uv - vec2(texel.x, 0.0)));
+    vec3 dy = nearer(s, sample_position(uv + vec2(0.0, texel.y)),
+                        sample_position(uv - vec2(0.0, texel.y)));
+    vec3 n = normalize(cross(dx, dy));
+    return dot(n, s) > 0.0 ? -n : n;
+}
+
+// how far from a to b, inside the view, b is where a line between them
+// leaves it
+float screen_exit(vec2 a, vec2 b)
+{
+    vec2 d = b - a;
+    vec2 f = mix(-a, 1.0 - a, step(0.0, d)) / max(abs(d), vec2(1e-6)) * sign(d);
+    f = mix(f, vec2(1.0), lessThan(abs(d), vec2(1e-6)));
+    return clamp(min(f.x, f.y), 0.0, 1.0);
+}
+
+// how much the depth changes from one texel to the next at uv, on the
+// surface at s: a lot where it is seen at a grazing angle
+float depth_slope(vec2 uv, vec3 s)
+{
+    vec2 texel = 1.0 / vec2(textureSize(depth_sampler, 0)) / pc.viewport.zw;
+    vec2 dx = vec2(sample_position(uv + vec2(texel.x, 0.0)).z,
+                   sample_position(uv - vec2(texel.x, 0.0)).z) - s.z;
+    vec2 dy = vec2(sample_position(uv + vec2(0.0, texel.y)).z,
+                   sample_position(uv - vec2(0.0, texel.y)).z) - s.z;
+    return max(min(abs(dx.x), abs(dx.y)), min(abs(dy.x), abs(dy.y)));
+}
+
 void main()
 {
     vec2 uv = (v_uv - pc.viewport.xy) / pc.viewport.zw;
@@ -88,66 +124,107 @@ void main()
     if (dist < 16.0)
         return;
 
-    vec2 texel = 1.0 / vec2(textureSize(depth_sampler, 0)) / pc.viewport.zw;
-    vec3 dx = nearer(p, sample_position(uv + vec2(texel.x, 0.0)),
-                        sample_position(uv - vec2(texel.x, 0.0)));
-    vec3 dy = nearer(p, sample_position(uv + vec2(0.0, texel.y)),
-                        sample_position(uv - vec2(0.0, texel.y)));
-    vec3 n = normalize(cross(dx, dy));
-    if (dot(n, p) > 0.0)
-        n = -n;
+    vec3 n = surface_normal(uv, p);
 
     float len = pc.axis_x.w;
     vec3 origin = p + n * (0.5 + dist * 0.003);
-    float bias = 0.5 + dist * 0.004;
+    // what is drawn next to where a ray is followed can be this much
+    // nearer without blocking it, more on surfaces seen at a grazing angle,
+    // which otherwise shadowed themselves in bands
+    float bias = 0.5 + dist * 0.004 + 2.0 * min(depth_slope(uv, p), len * 0.25);
     float occlusion = 0.0;
     float seen = 0.0;
 
     for (int k = 0; k < CONTACT_DIRS; k++) {
-        float angle = (float(k) + 0.5) * 1.5707963;
+        float angle = (float(k) + 0.5) * 6.2831853 / float(CONTACT_DIRS);
         vec3 side = cos(angle) * pc.axis_x.xyz + sin(angle) * pc.axis_y.xyz;
         vec3 dir = normalize(pc.up.xyz + side);
-        // the surface itself hides this part of the sky
-        if (dot(n, dir) < 0.05) {
+        // the surface itself hides this part of the sky. A ray that only
+        // just leaves it runs along the surface, where on one seen at a
+        // grazing angle it passes behind the surface's own depth and shadows
+        // it in bands, so such rays fade out instead of ending in a seam.
+        float weight = smoothstep(0.25, 0.5, dot(n, dir));
+        if (weight <= 0.0) {
             seen += 1.0;
             continue;
         }
+        // how much of the ray could be followed on screen, and what it
+        // found there
         float blocked = 0.0;
-        float through = 0.0;
+        float through = 1.0;
         float last_t = 0.0;
         float last_behind = 0.0;
+        vec3 last_q = origin;
+        vec2 last_uv = uv;
         for (int i = 1; i <= CONTACT_STEPS; i++) {
             // each direction steps with another offset, so that where
             // their steps miss the edge of a blocker the misses do not line
             // up into teeth
-            float t = len * (float(i) - (float(k) + 0.5) / float(CONTACT_DIRS)) /
-                float(CONTACT_STEPS);
+            float t = len * (float(i) - 0.25 - 0.5 * (float(k) + 0.5) /
+                             float(CONTACT_DIRS)) / float(CONTACT_STEPS);
             vec3 q = origin + dir * t;
-            if (q.z > -1.0)
+            if (q.z > -1.0) {
+                through = last_t / len;
                 break;
+            }
             vec2 quv = project_uv(q);
-            if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0))))
+            if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0)))) {
+                // where between the steps the ray left the view: counted in
+                // steps, the shadow next to the edges changed in teeth
+                through = mix(last_t, t, screen_exit(last_uv, quv)) / len;
                 break;
-            through = float(i) / float(CONTACT_STEPS);
+            }
             // how far the ray is behind what is drawn there
-            float behind = sample_position(quv).z - q.z;
-            if (behind > bias && behind < len * 1.5) {
+            vec3 s = sample_position(quv);
+            float behind = s.z - q.z;
+            float f = -1.0;
+            if (behind > bias && behind < len) {
                 // where between this step and the last one the ray went
                 // behind the blocker, so that the shadow does not change
                 // in steps with the distance to it
-                float f = clamp((bias - last_behind) /
-                                max(behind - last_behind, 0.001), 0.0, 1.0);
+                f = clamp((bias - last_behind) /
+                          max(behind - last_behind, 0.001), 0.0, 1.0);
+            } else if (behind >= len) {
+                // Far behind what is drawn there: either the ray passes
+                // behind something standing closer to the camera, which
+                // does not block it, or it went into a wall or floor seen
+                // at a grazing angle, which is far in front along the line
+                // of sight even right behind its surface. The plane of the
+                // surface tells them apart: the ray has to have crossed it
+                // within the last step.
+                vec3 ns = surface_normal(quv, s);
+                float d0 = dot(last_q - s, ns);
+                float d1 = dot(q - s, ns);
+                if (d1 < 0.0 && d0 > d1 &&
+                    -d1 < len / float(CONTACT_STEPS) * 1.5 + bias) {
+                    // and where it crossed, the surface has to be there:
+                    // past the side of a pillar the ray crosses only the
+                    // plane of its face
+                    float g = clamp(d0 / (d0 - d1), 0.0, 1.0);
+                    vec3 c = mix(last_q, q, g);
+                    vec2 cuv = project_uv(c);
+                    if (abs(sample_position(cuv).z - c.z) <
+                        bias + len / float(CONTACT_STEPS))
+                        f = g;
+                }
+            }
+            if (f >= 0.0) {
                 float d = mix(last_t, t, f) / len;
-                // a blocker too thick to be the thing next to the pixel
-                // fades out instead of being cut off
-                blocked = (1.0 - d * d) * (1.0 - smoothstep(len, len * 1.5, behind));
+                // a blocker found right at the edge of the view turns into
+                // one not seen there, so that the two meet without a seam
+                vec2 edge = min(quv, 1.0 - quv);
+                float sure = smoothstep(0.0, 0.03, min(edge.x, edge.y));
+                blocked = (1.0 - d * d) * sure;
+                through = mix(d, 1.0, sure);
                 break;
             }
             last_t = t;
             last_behind = behind;
+            last_q = q;
+            last_uv = quv;
         }
-        occlusion += blocked;
-        seen += blocked > 0.0 ? 1.0 : through;
+        occlusion += blocked * weight;
+        seen += through * weight + 1.0 - weight;
     }
 
     float fade = 1.0 - smoothstep(1200.0, 2000.0, dist);
