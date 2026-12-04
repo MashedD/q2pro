@@ -497,36 +497,49 @@ static void write_contact_shadow(sizebuf_t *buf)
                 n = -n;
 
             float len = u_heightfog_end.w;
-            float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
-                                                       vec2(0.06711056, 0.00583715))));
             vec3 origin = p + n * (0.5 + dist * 0.003);
             float bias = 0.5 + dist * 0.004;
             float occlusion = 0.0;
+            float seen = 0.0;
 
             for (int k = 0; k < 4; k++) {
                 float angle = (float(k) + 0.5) * 1.5707963;
                 vec3 side = cos(angle) * u_heightfog_end.xyz + sin(angle) * u_vieworg.xyz;
                 vec3 dir = normalize(u_heightfog_start.xyz + side);
-                if (dot(n, dir) < 0.05)
+                if (dot(n, dir) < 0.05) {
+                    seen += 1.0;
                     continue;
-                for (int i = 1; i <= 8; i++) {
-                    float t = len * (float(i) - noise) / 8.0;
+                }
+                float blocked = 0.0;
+                float through = 0.0;
+                float last_t = 0.0;
+                float last_behind = 0.0;
+                for (int i = 1; i <= 10; i++) {
+                    float t = len * (float(i) - (float(k) + 0.5) * 0.25) / 10.0;
                     vec3 q = origin + dir * t;
                     if (q.z > -1.0)
                         break;
                     vec2 quv = contact_uv(q);
                     if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0))))
                         break;
+                    through = float(i) / 10.0;
                     float behind = contact_pos(quv).z - q.z;
                     if (behind > bias && behind < len * 1.5) {
-                        occlusion += 1.0 - 0.6 * t / len;
+                        float f = clamp((bias - last_behind) /
+                                        max(behind - last_behind, 0.001), 0.0, 1.0);
+                        float d = mix(last_t, t, f) / len;
+                        blocked = (1.0 - d * d) * (1.0 - smoothstep(len, len * 1.5, behind));
                         break;
                     }
+                    last_t = t;
+                    last_behind = behind;
                 }
+                occlusion += blocked;
+                seen += blocked > 0.0 ? 1.0 : through;
             }
 
             float fade = 1.0 - smoothstep(1200.0, 2000.0, dist);
-            return clamp(occlusion * 0.25 * u_heightfog_start.w * 1.5 * fade, 0.0, 0.85);
+            return clamp(occlusion / max(seen, 2.0) * u_heightfog_start.w * 1.5 * fade, 0.0, 0.85);
         }
     )
 }

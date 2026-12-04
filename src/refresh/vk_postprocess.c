@@ -190,11 +190,11 @@ static bool vk_create_contact_target(void)
     if (warned)
         return false;
 
-    // half the size of the view, like the reflections: the shadows are
-    // soft, and filtering when they are put over the view smooths them
+    // the size of the view: at half the size the shadows were blocky at
+    // the edges of models and walls, and shimmered when the camera moved
     if (!vk_create_color_target(&vk.contact_texture,
-                                max(vk.scene_texture.width / 2, 1),
-                                max(vk.scene_texture.height / 2, 1),
+                                vk.scene_texture.width,
+                                vk.scene_texture.height,
                                 vk.swapchain_format, 0))
         goto fail;
     vk_update_texture_descriptor_with_sampler(&vk.contact_texture,

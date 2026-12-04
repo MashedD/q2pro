@@ -8,6 +8,13 @@
 // the pixel gets darker, the closer the blocker the more. The same as
 // GLS_CONTACT_SHADOW in the OpenGL renderer's shader.c.
 //
+// The steps along the rays are the same for every pixel, and the distance
+// to a blocker is found between them, so the shadows stay put and smooth
+// when the camera moves rather than crawl with noise or show the steps. A
+// ray that leaves the screen has not seen what is beyond it, so it counts
+// only for the part it went through: shadows do not vanish at the edges of
+// the view.
+//
 // The result is black with the darkness in alpha, blended over the view.
 
 layout(set = 0, binding = 1) uniform sampler2D depth_sampler;
@@ -29,7 +36,7 @@ layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
 
 const int CONTACT_DIRS = 4;
-const int CONTACT_STEPS = 8;
+const int CONTACT_STEPS = 10;
 
 vec3 view_position(vec2 uv, float depth)
 {
@@ -45,10 +52,18 @@ vec2 project_uv(vec3 p)
     return ndc * 0.5 + 0.5;
 }
 
+// the depth of one texel: filtering would blend the depths of a model and
+// what is behind it into a point between them
+float fetch_depth(vec2 tc)
+{
+    ivec2 size = textureSize(depth_sampler, 0);
+    return texelFetch(depth_sampler,
+                      clamp(ivec2(tc * vec2(size)), ivec2(0), size - 1), 0).r;
+}
+
 vec3 sample_position(vec2 uv)
 {
-    vec2 tc = pc.viewport.xy + uv * pc.viewport.zw;
-    return view_position(uv, texture(depth_sampler, tc).r);
+    return view_position(uv, fetch_depth(pc.viewport.xy + uv * pc.viewport.zw));
 }
 
 // of two neighbours, the one on the same surface
@@ -64,7 +79,7 @@ void main()
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
         return;
 
-    float depth = texture(depth_sampler, v_uv).r;
+    float depth = fetch_depth(v_uv);
     if (depth >= 0.99999)
         return;
     vec3 p = view_position(uv, depth);
@@ -83,36 +98,62 @@ void main()
         n = -n;
 
     float len = pc.axis_x.w;
-    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
-                                               vec2(0.06711056, 0.00583715))));
     vec3 origin = p + n * (0.5 + dist * 0.003);
     float bias = 0.5 + dist * 0.004;
     float occlusion = 0.0;
+    float seen = 0.0;
 
     for (int k = 0; k < CONTACT_DIRS; k++) {
         float angle = (float(k) + 0.5) * 1.5707963;
         vec3 side = cos(angle) * pc.axis_x.xyz + sin(angle) * pc.axis_y.xyz;
         vec3 dir = normalize(pc.up.xyz + side);
         // the surface itself hides this part of the sky
-        if (dot(n, dir) < 0.05)
+        if (dot(n, dir) < 0.05) {
+            seen += 1.0;
             continue;
+        }
+        float blocked = 0.0;
+        float through = 0.0;
+        float last_t = 0.0;
+        float last_behind = 0.0;
         for (int i = 1; i <= CONTACT_STEPS; i++) {
-            float t = len * (float(i) - noise) / float(CONTACT_STEPS);
+            // each direction steps with another offset, so that where
+            // their steps miss the edge of a blocker the misses do not line
+            // up into teeth
+            float t = len * (float(i) - (float(k) + 0.5) / float(CONTACT_DIRS)) /
+                float(CONTACT_STEPS);
             vec3 q = origin + dir * t;
             if (q.z > -1.0)
                 break;
             vec2 quv = project_uv(q);
             if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0))))
                 break;
+            through = float(i) / float(CONTACT_STEPS);
+            // how far the ray is behind what is drawn there
             float behind = sample_position(quv).z - q.z;
             if (behind > bias && behind < len * 1.5) {
-                occlusion += 1.0 - 0.6 * t / len;
+                // where between this step and the last one the ray went
+                // behind the blocker, so that the shadow does not change
+                // in steps with the distance to it
+                float f = clamp((bias - last_behind) /
+                                max(behind - last_behind, 0.001), 0.0, 1.0);
+                float d = mix(last_t, t, f) / len;
+                // a blocker too thick to be the thing next to the pixel
+                // fades out instead of being cut off
+                blocked = (1.0 - d * d) * (1.0 - smoothstep(len, len * 1.5, behind));
                 break;
             }
+            last_t = t;
+            last_behind = behind;
         }
+        occlusion += blocked;
+        seen += blocked > 0.0 ? 1.0 : through;
     }
 
     float fade = 1.0 - smoothstep(1200.0, 2000.0, dist);
-    float darkness = occlusion / float(CONTACT_DIRS) * pc.up.w * 1.5 * fade;
+    // rays cut short by the edges of the view stand for the whole sky, but
+    // never fewer than half of them
+    float darkness = occlusion / max(seen, float(CONTACT_DIRS) * 0.5) *
+        pc.up.w * 1.5 * fade;
     out_color = vec4(0.0, 0.0, 0.0, clamp(darkness, 0.0, 0.85));
 }

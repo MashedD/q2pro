@@ -1308,7 +1308,9 @@ gl_contact_shadows::
     Darkens the floor where models stand on it, under ledges and in
     corners, from 0 to 1: short shadows from light falling from above,
     found in the depth buffer of the view. Only what is on screen can cast
-    them, so they appear and fade at the edges of the view. Works with the
+    them; near the edges of the view they are guessed from the part of the
+    sky that can still be seen, so they change little when the camera turns.
+    Works with the
     GLSL backend and with Vulkan (which needs MSAA off), not under water
     with "gl_waterwarp". Default value is 0 (disabled).
 
