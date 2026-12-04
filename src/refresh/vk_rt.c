@@ -1133,7 +1133,9 @@ typedef struct {
     uint32_t rail_light_count;
     uint32_t reserved[2];
     float strength;
-    float reserved_params[3];
+    float contact_strength;     // gl_contact_shadows traced in the world
+    float contact_length;
+    float reserved_param;
     float capsules[VK_RT_MAX_CAPSULES][2][4];
     float rail_lights[VK_RT_MAX_RAIL_LIGHTS][3][4];
 } vk_gpu_capsules_t;
@@ -1320,6 +1322,9 @@ void vk_update_rt_capsules(const refdef_t *fd)
         ((byte *)vk.rt_capsule_mapped +
          vk_rt_capsule_slot() * vk.rt_capsule_stride);
     vk_update_rt_rail_lights(fd, slot);
+    slot->contact_strength = vk_world_rt_contact_shadows() ?
+        Cvar_ClampValue(vk_contact_shadows, 0.0f, 1.0f) : 0.0f;
+    slot->contact_length = 56.0f;
     float strength = vk_rt_entity_shadows ?
         Cvar_ClampValue(vk_rt_entity_shadows, 0.0f, 1.0f) : 0.0f;
     slot->count = 0;

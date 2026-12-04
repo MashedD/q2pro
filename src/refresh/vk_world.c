@@ -1120,6 +1120,49 @@ static void vk_world_rt_params(float *params, bool pixel_world,
 #endif
 }
 
+// lightmap, fullbright and vertex light debug modes draw the world without
+// the per-pixel pipelines
+static bool vk_world_special_light_mode(void)
+{
+    return (vk_lightmap && vk_lightmap->integer) ||
+        (vk_fullbright && vk_fullbright->integer) ||
+        (vk_vertexlight && vk_vertexlight->integer);
+}
+
+static bool vk_world_pixel_ready(void)
+{
+    return vk.pixel_world_pipeline && vk.pixel_world_alpha_pipeline &&
+        vk.pixel_world_fast_pipeline &&
+        vk.pixel_world_glow_pipeline && vk.pixel_world_glow_alpha_pipeline &&
+        vk.pixel_world_glow_fast_pipeline &&
+        vk.pixel_world_pipeline_layout && vk.world.pixel_lmuv_buffer.buffer &&
+        vk.world.pixel_lightmap_texture.descriptor_set;
+}
+
+// whether the world can be drawn per pixel with ray queries
+static bool vk_world_ray_pixel_ready(void)
+{
+#if USE_VULKAN_RAYTRACING
+    return vk.raytracing_active && vk.raytracing_pixel_ready &&
+        vk.world.surface_lights_ready &&
+        vk.rt_descriptor_set && vk.pixel_world_rt_pipeline &&
+        vk.pixel_world_rt_alpha_pipeline && vk.pixel_world_rt_glow_pipeline &&
+        vk.pixel_world_rt_glow_alpha_pipeline;
+#else
+    return false;
+#endif
+}
+
+// Whether the world's own surfaces get their contact shadows from rays
+// traced in the world this frame (gl_contact_shadows with ray tracing),
+// rather than from the depth buffer in a pass over the view.
+bool vk_world_rt_contact_shadows(void)
+{
+    return vk_contact_shadows && vk_contact_shadows->value > 0.0f &&
+        vk_pixel_lightmap_mode() >= 2 && !vk_world_special_light_mode() &&
+        vk_world_pixel_ready() && vk_world_ray_pixel_ready();
+}
+
 void vk_draw_world_mesh(const mat4_t mvp, bool marked_only,
                                VkPipeline pipeline, vk_world_pass_t pass,
                                float entity_alpha, const refdef_t *fd,
@@ -1127,29 +1170,11 @@ void vk_draw_world_mesh(const mat4_t mvp, bool marked_only,
 {
     const vk_mesh_t *mesh = &vk.world.mesh;
     bool use_marked = marked_only || vk.world.face_count;
-    bool special_light_mode = (vk_lightmap && vk_lightmap->integer) ||
-        (vk_fullbright && vk_fullbright->integer) ||
-        (vk_vertexlight && vk_vertexlight->integer);
     bool pixel_requested = vk_pixel_lightmap_mode() >= 2 &&
         pass == VK_WORLD_OPAQUE && !vk.drawing_bloom && !ent &&
-        !special_light_mode;
-    bool pixel_ready = vk.pixel_world_pipeline && vk.pixel_world_alpha_pipeline &&
-        vk.pixel_world_fast_pipeline &&
-        vk.pixel_world_glow_pipeline && vk.pixel_world_glow_alpha_pipeline &&
-        vk.pixel_world_glow_fast_pipeline &&
-        vk.pixel_world_pipeline_layout && vk.world.pixel_lmuv_buffer.buffer &&
-        vk.world.pixel_lightmap_texture.descriptor_set;
-    bool pixel_world = pixel_requested && pixel_ready;
-#if USE_VULKAN_RAYTRACING
-    bool ray_pixel = pixel_world && vk.raytracing_active &&
-        vk.raytracing_pixel_ready &&
-        vk.world.surface_lights_ready &&
-        vk.rt_descriptor_set && vk.pixel_world_rt_pipeline &&
-        vk.pixel_world_rt_alpha_pipeline && vk.pixel_world_rt_glow_pipeline &&
-        vk.pixel_world_rt_glow_alpha_pipeline;
-#else
-    bool ray_pixel = false;
-#endif
+        !vk_world_special_light_mode();
+    bool pixel_world = pixel_requested && vk_world_pixel_ready();
+    bool ray_pixel = pixel_world && vk_world_ray_pixel_ready();
     bool world_batching = pass == VK_WORLD_OPAQUE && !ent && !vk.drawing_bloom;
 
     if (!vk.render_pass_active || !pipeline ||
@@ -1160,7 +1185,7 @@ void vk_draw_world_mesh(const mat4_t mvp, bool marked_only,
     vk_draw_scope_t old_scope = vk.draw_scope;
     vk.draw_scope = VK_DRAW_WORLD;
 
-    if (pixel_requested && !pixel_ready) {
+    if (pixel_requested && !pixel_world) {
         if (!vk_pixel_lightmaps_warned) {
             Com_WPrintf("Vulkan pixel lightmaps mode 2 needs vk_pixel_lightmaps 2 before video init; using mode 1\n");
             vk_pixel_lightmaps_warned = true;

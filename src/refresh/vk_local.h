@@ -1170,6 +1170,7 @@ bool vk_waterwarp_enabled_for_frame(void);
 bool vk_heathaze_enabled_for_frame(void);
 bool vk_refraction_enabled_for_frame(void);
 bool vk_contact_enabled_for_frame(void);
+bool vk_world_rt_contact_shadows(void);
 void vk_capture_refraction(const refdef_t *fd);
 float vk_bloom_blur_sigma(void);
 uint32_t vk_bloom_downsample_value(void);
