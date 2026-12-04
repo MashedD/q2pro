@@ -51,7 +51,7 @@ struct RailLight {
     vec4 b;
     vec4 color;
 };
-// The map's own lights nearest the view (vk_rt_map_lights): position and
+// The map's own lights (vk_rt_map_lights): position and
 // reach (its brightness in the light compiler's units), color and light
 // style brightness, and for spotlights the direction and the cosine of
 // the cone (-2 for lights that shine all around).
@@ -69,10 +69,11 @@ layout(std430, set = 3, binding = 3) readonly buffer Capsules {
     RailLight rail_lights[4];
     // x lights, y strength, z strength of their sharp world shadows
     vec4 map_light_params;
-    MapLight map_lights[16];
     // the flashlight (vk_rt_flashlight): position and reach, direction and
     // brightness (0 when off), color
     vec4 flashlight[3];
+    // all of the map's lights; each face lists the ones it uses
+    MapLight map_lights[];
 };
 // Material map (vk_rt_materials): tangent space normal in RGB, roughness
 // shift in alpha. The default map has a zero normal, meaning none.
@@ -675,25 +676,44 @@ vec3 material_bump_normal(vec3 position, vec3 normal, vec3 albedo,
 // the eye, with one ray to see that no wall is in between. Dim places get
 // dimmer.
 //
-// Sources 0 to 15 are the light entities nearest the view, then the
-// glowing surfaces listed for this face.
+// Each face lists the light entities and glowing surfaces that light it
+// the most, the same wherever the view is. A source is the number of a
+// light entity, or MAP_LIGHT_SURFACE plus that of a glowing surface: the
+// 2x2 pixels drawn together share the sources they find, and may lie on
+// different faces with different lists.
+const int MAP_LIGHT_SURFACE = 4096;
+
+int map_light_listed(int k, int surfaces)
+{
+    uint index_offset = v_rt_data.x + uint(k);
+    if (index_offset >= surface_info.y)
+        return -1;
+    int light_index = int(light_indices[index_offset]);
+    if (k < surfaces)
+        return light_index < int(min(surface_info.x, 64u)) ?
+            MAP_LIGHT_SURFACE + light_index : -1;
+    return light_index < int(map_light_params.x + 0.5) ? light_index : -1;
+}
+
 float map_light_source(int source, vec3 normal, out vec3 position,
                        out vec3 color, out vec3 direction,
                        out float distance_to_light)
 {
     float amount;
     float range;
-    if (source < 16) {
+    position = vec3(0.0);
+    color = vec3(0.0);
+    direction = vec3(0.0, 0.0, 1.0);
+    distance_to_light = 1.0;
+    if (source < 0)
+        return 0.0;
+    if (source < MAP_LIGHT_SURFACE) {
         position = map_lights[source].origin_range.xyz;
         range = map_lights[source].origin_range.w;
         color = map_lights[source].color_style.rgb;
         amount = map_lights[source].color_style.w;
     } else {
-        uint index_offset = v_rt_data.x + uint(source - 16);
-        uint light_index = index_offset < surface_info.y ?
-            light_indices[index_offset] : 64u;
-        if (light_index >= surface_info.x || light_index >= 64u)
-            return 0.0;
+        int light_index = source - MAP_LIGHT_SURFACE;
         position = lights[light_index].origin_range.xyz;
         range = lights[light_index].origin_range.w;
         color = lights[light_index].color_strength.rgb;
@@ -707,13 +727,13 @@ float map_light_source(int source, vec3 normal, out vec3 position,
     float cosine = dot(normal, direction);
     if (cosine <= 0.0)
         return 0.0;
-    if (source < 16) {
+    if (source < MAP_LIGHT_SURFACE) {
         float cone = map_lights[source].spot.w;
         if (cone > -1.5 &&
             dot(-direction, map_lights[source].spot.xyz) <= cone)
             return 0.0;
     } else {
-        uint light_index = light_indices[v_rt_data.x + uint(source - 16)];
+        int light_index = source - MAP_LIGHT_SURFACE;
         amount *= max(dot(lights[light_index].normal.xyz, -direction), 0.0);
     }
     return (range - distance_to_light) * cosine * amount;
@@ -728,12 +748,15 @@ void map_light_scan(vec3 normal, int first, int stride, out float total,
     total = 0.0;
     best0 = 0.0;
     best1 = 0.0;
-    index0 = 0;
-    index1 = 0;
-    int entities = min(int(map_light_params.x + 0.5), 16);
+    index0 = -1;
+    index1 = -1;
     int surfaces = int(min(v_rt_data.y & 0xffu, 8u));
-    for (int k = first; k < entities + surfaces; k += stride) {
-        int source = k < entities ? k : 16 + k - entities;
+    int listed = int(v_rt_data.y & 0xffu) +
+        int(min((v_rt_data.y >> 16) & 0xfu, 8u));
+    for (int k = first; k < listed; k += stride) {
+        if (k >= surfaces && k < int(v_rt_data.y & 0xffu))
+            continue;
+        int source = map_light_listed(k, surfaces);
         vec3 position, color, direction;
         float distance_to_light;
         float amount = map_light_source(source, normal, position, color,

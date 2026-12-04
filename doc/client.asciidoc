@@ -1102,7 +1102,8 @@ vk_rt_map_lights::
     from where the light comes, surfaces get highlights where the light
     reflects toward the eye (with ‘vk_rt_specular’), and dim places get
     dimmer. Light styles dim, flicker and switch the lights as in the
-    lightmap. The 16 light entities nearest the view are used; maps whose
+    lightmap. Each surface uses the 8 light entities that light it the
+    most, up to 1024 in a map, the same wherever the player is; maps whose
     light entities were removed when compiling get only the glowing
     surfaces. Needs ray tracing and ‘vk_pixel_lightmaps 2’. Default value
     is 0 (disabled).

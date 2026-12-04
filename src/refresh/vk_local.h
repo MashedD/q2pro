@@ -70,9 +70,10 @@ the Free Software Foundation; either version 2 of the License, or
 // Rail paths that light the world for a moment (vk_rt_rail_light), kept
 // in the same per-frame slot as the capsules.
 #define VK_RT_MAX_RAIL_LIGHTS 4
-// The map's own lights nearest the view (vk_rt_map_lights), in the same
-// slot.
-#define VK_RT_MAX_MAP_LIGHTS 16
+// The map's own lights (vk_rt_map_lights), all of them in the same slot,
+// and the most of them listed for one face.
+#define VK_RT_MAX_MAP_LIGHTS 1024
+#define VK_MAX_FACE_MAP_LIGHTS 8
 
 // A light entity of the map, as the light compiler saw it: brightness in
 // its units (the light reaches that far), color scaled to a peak of 1, the
@@ -202,6 +203,7 @@ typedef struct {
 #if USE_VULKAN_RAYTRACING
     uint32_t rt_light_offset;
     uint8_t rt_light_count;
+    uint8_t rt_map_light_count;     // listed after the surface lights
 #endif
 } vk_world_face_t;
 

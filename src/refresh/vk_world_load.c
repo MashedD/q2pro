@@ -1125,6 +1125,90 @@ static void vk_build_surface_lights(const bsp_t *bsp,
     Z_Free(face_maxs);
 }
 
+// The map lights (vk_rt_map_lights) that light each face the most, as the
+// light compiler counts it: brightness less the distance, from in front of
+// the face. Each face gets a list of its own, its surface lights from its
+// island and then these, so that which lights a face uses does not depend
+// on where the view is: picking the lights nearest the view instead made
+// highlights and shadows come and go as the player moved.
+static void vk_build_face_map_lights(vk_world_face_t *faces,
+                                     uint32_t face_count,
+                                     const vk_vertex_t *vertices)
+{
+    for (uint32_t i = 0; i < face_count; i++)
+        faces[i].rt_map_light_count = 0;
+    if (!vk.world.map_light_count || !face_count)
+        return;
+
+    size_t capacity = (size_t)vk.world.surface_light_index_count +
+        (size_t)face_count * VK_MAX_FACE_MAP_LIGHTS;
+    for (uint32_t i = 0; i < face_count; i++)
+        capacity += faces[i].rt_light_count;
+    uint32_t *indices = Z_Malloc(capacity * sizeof(*indices));
+    uint32_t count = 0;
+    uint32_t listed_max = 0;
+
+    for (uint32_t i = 0; i < face_count; i++) {
+        vk_world_face_t *face = &faces[i];
+        const mface_t *surf = face->face;
+        uint32_t offset = count;
+        for (uint32_t j = 0; j < face->rt_light_count; j++)
+            indices[count++] = vk.world.surface_light_indices[
+                face->rt_light_offset + j];
+        face->rt_light_offset = offset;
+        if (!surf || !surf->plane)
+            continue;
+
+        vec3_t normal;
+        VectorCopy(surf->plane->normal, normal);
+        if (surf->drawflags & DSURF_PLANEBACK)
+            VectorNegate(normal, normal);
+        float radius = 0.0f;
+        for (uint32_t k = 0; k < face->edge_count; k++)
+            radius = max(radius, Distance(face->center,
+                vertices[face->first_vertex + k].position));
+
+        uint32_t selected[VK_MAX_FACE_MAP_LIGHTS];
+        float scores[VK_MAX_FACE_MAP_LIGHTS];
+        uint32_t selected_count = 0;
+        for (uint32_t j = 0; j < vk.world.map_light_count; j++) {
+            const vk_rt_map_light_t *light = &vk.world.map_lights[j];
+            vec3_t delta;
+            VectorSubtract(light->origin, face->center, delta);
+            if (DotProduct(delta, normal) <= 0.0f)
+                continue;
+            float score = light->intensity -
+                max(VectorLength(delta) - radius, 0.0f);
+            if (score <= 0.0f)
+                continue;
+            uint32_t at = selected_count;
+            while (at > 0 && scores[at - 1] < score)
+                at--;
+            if (at >= VK_MAX_FACE_MAP_LIGHTS)
+                continue;
+            uint32_t last = min(selected_count, VK_MAX_FACE_MAP_LIGHTS - 1);
+            for (uint32_t k = last; k > at; k--) {
+                scores[k] = scores[k - 1];
+                selected[k] = selected[k - 1];
+            }
+            scores[at] = score;
+            selected[at] = j;
+            if (selected_count < VK_MAX_FACE_MAP_LIGHTS)
+                selected_count++;
+        }
+        for (uint32_t j = 0; j < selected_count; j++)
+            indices[count++] = selected[j];
+        face->rt_map_light_count = selected_count;
+        listed_max = max(listed_max, selected_count);
+    }
+
+    Z_Free(vk.world.surface_light_indices);
+    vk.world.surface_light_indices = indices;
+    vk.world.surface_light_index_count = count;
+    Com_DPrintf("Vulkan RT map lights listed for faces: %u indices, "
+                "at most %u for a face\n", count, listed_max);
+}
+
 static bool vk_upload_surface_light_storage(void)
 {
     size_t light_data_size = sizeof(vk_gpu_surface_light_header_t) +
@@ -1182,7 +1266,8 @@ static bool vk_upload_surface_face_data(const vk_world_face_t *faces,
                 &face_lights[faces[i].first_vertex + j];
             dst->offset = faces[i].rt_light_offset;
             dst->packed = (uint32_t)faces[i].rt_light_count |
-                (vk_face_ao_phase(faces[i].face) << 8);
+                (vk_face_ao_phase(faces[i].face) << 8) |
+                ((uint32_t)faces[i].rt_map_light_count << 16);
             // All faces on the same geometric plane share a phase, avoiding
             // brightness seams introduced by BSP face splits and triangulation.
         }
@@ -1383,6 +1468,10 @@ static bool vk_build_world_mesh(bsp_t *bsp, const refdef_t *fd)
 
 #if USE_VULKAN_RAYTRACING
     vk_build_surface_lights(bsp, draw_faces, draw_face_count, vertices);
+    if (vk.raytracing_active && vk.raytracing_pixel_ready) {
+        vk_load_rt_map_lights(bsp);
+        vk_build_face_map_lights(draw_faces, draw_face_count, vertices);
+    }
     vk.world.surface_lights_ready = false;
 #endif
     vk_pixel_lightmap_plan(bsp, draw_faces, draw_face_count, fd);
@@ -1462,7 +1551,6 @@ static bool vk_build_world_mesh(bsp_t *bsp, const refdef_t *fd)
         } else {
             vk.world.rt_index_count = rt_index_count;
             rt_ok = true;
-            vk_load_rt_map_lights(bsp);
             if (!vk_upload_surface_light_storage()) {
                 Com_WPrintf("Couldn't upload Vulkan RT lights for static "
                             "bake: %s; using runtime lighting fallback\n",
