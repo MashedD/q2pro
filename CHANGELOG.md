@@ -24,6 +24,11 @@ All notable changes to this fork are documented here. The format follows
   shadows under dynamic lights and sunlight, and darkens the ground at their
   feet. The Ray-Traced Lighting menu has a "model shadows" entry.
 
+### Fixed
+
+- The Vulkan renderer no longer crashes at start with MSAA
+  (`gl_multisamples`) and ray tracing on while bloom is off.
+
 ## [1.7.5] - 2026-11-29
 
 ### Changed

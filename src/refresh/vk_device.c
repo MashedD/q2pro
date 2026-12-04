@@ -1712,7 +1712,9 @@ static bool vk_create_multisample_resources(void)
     if (result != VK_SUCCESS)
         return vk_fail_result("vkCreateImageView", result);
 
-    if (!gl_bloom || gl_bloom->integer <= 0)
+    // The render pass has the bloom target whenever vk.mrt_bloom is set,
+    // which ray-traced reflections ask for too, with gl_bloom 0.
+    if (!vk.mrt_bloom)
         return true;
 
     // Bloom MRT needs an independent multisampled color attachment so scene
