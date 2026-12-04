@@ -135,6 +135,14 @@ void main()
     float occlusion = 0.0;
     float seen = 0.0;
 
+    // Where the steps fall moves from pixel to pixel. Close to the view a
+    // step is dozens of pixels long, and the edge of a wall standing in
+    // front of the floor was caught by some rays and missed by their
+    // neighbours a step apart, which drew teeth beside it; now it is a fine
+    // grain. More steps there cost three times as much.
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
+                                               vec2(0.06711056, 0.00583715))));
+
     for (int k = 0; k < CONTACT_DIRS; k++) {
         float angle = (float(k) + 0.5) * 6.2831853 / float(CONTACT_DIRS);
         vec3 side = cos(angle) * pc.axis_x.xyz + sin(angle) * pc.axis_y.xyz;
@@ -160,8 +168,8 @@ void main()
             // each direction steps with another offset, so that where
             // their steps miss the edge of a blocker the misses do not line
             // up into teeth
-            float t = len * (float(i) - 0.25 - 0.5 * (float(k) + 0.5) /
-                             float(CONTACT_DIRS)) / float(CONTACT_STEPS);
+            float t = len * (float(i) - 0.25 - 0.5 * fract((float(k) + 0.5) /
+                             float(CONTACT_DIRS) + jitter)) / float(CONTACT_STEPS);
             vec3 q = origin + dir * t;
             if (q.z > -1.0) {
                 through = last_t / len;
