@@ -70,6 +70,9 @@ layout(std430, set = 3, binding = 3) readonly buffer Capsules {
     // x lights, y strength
     vec4 map_light_params;
     MapLight map_lights[16];
+    // the flashlight (vk_rt_flashlight): position and reach, direction and
+    // brightness (0 when off), color
+    vec4 flashlight[3];
 };
 // Material map (vk_rt_materials): tangent space normal in RGB, roughness
 // shift in alpha. The default map has a zero normal, meaning none.
@@ -347,6 +350,43 @@ vec3 rail_light(vec3 normal)
         light += rail_lights[i].color.rgb * energy * visibility;
     }
     return light;
+}
+
+// The flashlight: a spotlight from the player's view with sharp shadows,
+// one ray to the world and the capsules of models. The cone has a soft
+// edge and a brighter middle; the light falls off with the square of the
+// distance over its reach, slower near it than further away.
+vec3 flashlight_light(vec3 shading_normal, vec3 normal)
+{
+    float energy = flashlight[1].w;
+    if (energy <= 0.0)
+        return vec3(0.0);
+    vec3 delta = flashlight[0].xyz - v_position;
+    float distance_to_light = length(delta);
+    float reach = flashlight[0].w;
+    if (distance_to_light >= reach || distance_to_light < 1.0)
+        return vec3(0.0);
+    vec3 direction = delta / distance_to_light;
+    float c = -dot(direction, flashlight[1].xyz);
+    if (c <= 0.88)
+        return vec3(0.0);
+    // the same cone and falloff as vk_rt_flashlight_point() in vk_rt.c,
+    // which lights models, and a hot spot in the middle
+    float cone = smoothstep(0.88, 0.97, c) * (0.75 + 0.25 * smoothstep(0.97, 0.995, c));
+    float d = distance_to_light / reach;
+    float falloff = 1.0 - d * d;
+    falloff *= falloff;
+    vec3 oriented = dot(normal, direction) >= 0.0 ? normal : -normal;
+    vec3 shading = dot(shading_normal, oriented) >= 0.0 ? shading_normal : -shading_normal;
+    float facing = max(dot(shading, direction), 0.0);
+    float amount = energy * cone * falloff * facing;
+    if (amount < 0.004)
+        return vec3(0.0);
+    vec3 origin = v_position + oriented * dynamic_ray_bias(v_position);
+    if (trace_dynamic_hit_distance(origin, direction, distance_to_light) >= 0.0)
+        return vec3(0.0);
+    amount *= capsules_light_visibility(origin, flashlight[0].xyz, 0.02);
+    return flashlight[2].rgb * amount;
 }
 
 // Contact shadows (gl_contact_shadows) traced in the world: short shadows
@@ -1455,6 +1495,7 @@ void main()
         surface_lighting = surface_light(shading_normal, static_lighting.rgb);
 #endif
         dynamic_lighting += rail_light(normal);
+        dynamic_lighting += flashlight_light(shading_normal, normal);
         vec3 static_specular = surface_specular(shading_normal,
             material_reflect, material_roughness);
         if (rt_debug == 8) {

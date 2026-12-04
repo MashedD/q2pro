@@ -1083,6 +1083,15 @@ vk_rt_rail_light::
     with ‘vk_rt_entity_shadows’ models cast shadows from it too. Up to 4
     shots at once. Default value is 0 (disabled).
 
+vk_rt_flashlight::
+    A flashlight held a little to the right of and below the view, from 0
+    to 1: a cone of warm white light reaching 1200 units, with sharp ray
+    traced shadows from the world and, with ‘vk_rt_entity_shadows’, from
+    models. It costs one shadow ray for each lit pixel. World surfaces are
+    lit per pixel with ‘vk_pixel_lightmaps 2’; models are lit at their
+    origin without shadows, as by dynamic lights. To switch it with a key:
+    ‘bind f "toggle vk_rt_flashlight"’. Default value is 0 (disabled).
+
 vk_rt_map_lights::
     A darker, harder look in the style of games lit in real time, from 0 to
     1. The lights that made the map's lightmap, its light entities and its

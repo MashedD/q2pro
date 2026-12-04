@@ -1143,6 +1143,9 @@ typedef struct {
     float map_light_strength;
     float map_light_reserved[2];
     float map_lights[VK_RT_MAX_MAP_LIGHTS][3][4];
+    // the flashlight (vk_rt_flashlight): position and reach, direction and
+    // brightness, color; a brightness of 0 when it is off
+    float flashlight[3][4];
 } vk_gpu_capsules_t;
 
 bool vk_create_rt_capsule_buffer(void)
@@ -1528,6 +1531,84 @@ static void vk_update_rt_map_lights(const refdef_t *fd,
     slot->map_light_count = (float)count;
 }
 
+// The flashlight (vk_rt_flashlight): a spotlight held a little to the right
+// of and below the eyes, so that what it lights casts shadows the player
+// can see, as from a lamp fixed to a gun. The world gets the light per
+// pixel with ray traced shadows; models get it at their origin, without
+// shadows, like dynamic lights.
+#define FLASHLIGHT_REACH        1200.0f
+#define FLASHLIGHT_COS_OUTER    0.88f   // about 28 degrees
+#define FLASHLIGHT_COS_INNER    0.97f   // about 14 degrees
+
+static const vec3_t flashlight_color = { 1.0f, 0.94f, 0.82f };
+
+bool vk_rt_flashlight_light(const refdef_t *fd, vec3_t origin,
+                            vec3_t direction, float *energy)
+{
+    float strength = vk_rt_flashlight ?
+        Cvar_ClampValue(vk_rt_flashlight, 0.0f, 1.0f) : 0.0f;
+    if (strength <= 0.0f || !fd || (fd->rdflags & RDF_NOWORLDMODEL) ||
+        !vk_world_rt_lighting())
+        return false;
+
+    // forward, left and up
+    vec3_t axis[3];
+    AnglesToAxis(fd->viewangles, axis);
+    VectorMA(fd->vieworg, -8.0f, axis[1], origin);
+    VectorMA(origin, -6.0f, axis[2], origin);
+    VectorCopy(axis[0], direction);
+    *energy = strength * 2.0f;
+    return true;
+}
+
+// the same falloff and cone as in vk_world_pixel_rt.frag
+static float vk_rt_flashlight_falloff(const vec3_t origin,
+                                      const vec3_t direction,
+                                      const vec3_t point)
+{
+    vec3_t delta;
+    VectorSubtract(point, origin, delta);
+    float distance = VectorLength(delta);
+    if (distance >= FLASHLIGHT_REACH || distance < 1.0f)
+        return 0.0f;
+    float c = DotProduct(delta, direction) / distance;
+    if (c <= FLASHLIGHT_COS_OUTER)
+        return 0.0f;
+    float x = Q_clipf((c - FLASHLIGHT_COS_OUTER) /
+                      (FLASHLIGHT_COS_INNER - FLASHLIGHT_COS_OUTER), 0.0f, 1.0f);
+    float cone = x * x * (3.0f - 2.0f * x);
+    float d = distance / FLASHLIGHT_REACH;
+    float falloff = 1.0f - d * d;
+    return cone * falloff * falloff;
+}
+
+void vk_rt_flashlight_point(const refdef_t *fd, const vec3_t point,
+                            vec3_t color)
+{
+    vec3_t origin, direction;
+    float energy;
+    if (!vk_rt_flashlight_light(fd, origin, direction, &energy))
+        return;
+    float f = energy * vk_rt_flashlight_falloff(origin, direction, point);
+    if (f > 0.0f)
+        VectorMA(color, f, flashlight_color, color);
+}
+
+static void vk_update_rt_flashlight(const refdef_t *fd,
+                                    vk_gpu_capsules_t *slot)
+{
+    vec3_t origin, direction;
+    float energy;
+    memset(slot->flashlight, 0, sizeof(slot->flashlight));
+    if (!vk_rt_flashlight_light(fd, origin, direction, &energy))
+        return;
+    VectorCopy(origin, slot->flashlight[0]);
+    slot->flashlight[0][3] = FLASHLIGHT_REACH;
+    VectorCopy(direction, slot->flashlight[1]);
+    slot->flashlight[1][3] = energy;
+    VectorCopy(flashlight_color, slot->flashlight[2]);
+}
+
 // Fills this frame's slot with the capsules of the models nearest to the
 // view and the rail lights. With vk_rt_entity_shadows 0 there are no
 // capsules and the shaders skip them altogether.
@@ -1541,6 +1622,7 @@ void vk_update_rt_capsules(const refdef_t *fd)
          vk_rt_capsule_slot() * vk.rt_capsule_stride);
     vk_update_rt_rail_lights(fd, slot);
     vk_update_rt_map_lights(fd, slot);
+    vk_update_rt_flashlight(fd, slot);
     slot->contact_strength = vk_world_rt_contact_shadows() ?
         Cvar_ClampValue(vk_contact_shadows, 0.0f, 1.0f) : 0.0f;
     slot->contact_length = 56.0f;

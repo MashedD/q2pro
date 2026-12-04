@@ -1159,7 +1159,14 @@ static bool vk_world_ray_pixel_ready(void)
 bool vk_world_rt_contact_shadows(void)
 {
     return vk_contact_shadows && vk_contact_shadows->value > 0.0f &&
-        vk_pixel_lightmap_mode() >= 2 && !vk_world_special_light_mode() &&
+        vk_world_rt_lighting();
+}
+
+// the world is drawn per pixel with ray tracing, which is where the ray
+// traced lights work
+bool vk_world_rt_lighting(void)
+{
+    return vk_pixel_lightmap_mode() >= 2 && !vk_world_special_light_mode() &&
         vk_world_pixel_ready() && vk_world_ray_pixel_ready();
 }
 

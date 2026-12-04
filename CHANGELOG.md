@@ -22,6 +22,9 @@ All notable changes to this fork are documented here. The format follows
   players and models cast shadows, light the relief of material maps and
   put highlights on surfaces, and dim places get dimmer. The Ray-Traced
   Lighting menu has a "map lights (dark look)" entry.
+- `vk_rt_flashlight` gives the player a flashlight with sharp ray traced
+  shadows in the Vulkan renderer. The Ray-Traced Lighting menu has a
+  "flashlight" entry.
 - `vk_rt_contact_rays` sets how many rays contact shadows trace with ray
   tracing: 4 is faster, 8 smoother. The effects menu has a "contact shadow
   rays" entry.

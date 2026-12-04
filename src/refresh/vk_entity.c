@@ -54,6 +54,9 @@ static const image_t *vk_skin_for_alias_batch(const vk_model_t *model,
 
 void vk_add_dynamic_lights(const refdef_t *fd, const vec3_t origin, vec3_t color)
 {
+#if USE_VULKAN_RAYTRACING
+    vk_rt_flashlight_point(fd, origin, color);
+#endif
     if (!vk_dynamic_lights_enabled())
         return;
     if (!fd || fd->num_dlights <= 0 || !fd->dlights)
