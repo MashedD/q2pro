@@ -64,6 +64,7 @@ cvar_t *gl_md5_distance;
 cvar_t *gl_damageblend_frac;
 cvar_t *gl_waterwarp;
 cvar_t *gl_contact_shadows;
+cvar_t *gl_contact_shadows_screen;
 cvar_t *gl_fog;
 cvar_t *gl_bloom;
 cvar_t *gl_bloom_lamps;
@@ -757,7 +758,8 @@ typedef enum {
 } pp_flags_t;
 
 // Darkens the view on screen where contact shadows fall, from the depth
-// buffer of the scene (GLS_CONTACT_SHADOW in shader.c).
+// buffer of the scene (GLS_CONTACT_SHADOW in shader.c), with
+// gl_contact_shadows_screen. Otherwise they are baked into the lightmap.
 static void GL_DrawContactShadows(void)
 {
     float znear = gl_znear->value;
@@ -872,14 +874,15 @@ static pp_flags_t GL_BindFramebuffer(void)
 
     // the warp moves the view, but not the shadows put over it
     if (!(glr.fd.rdflags & RDF_NOWORLDMODEL) && gl_contact_shadows->value > 0 &&
-        !(flags & PP_WATERWARP))
+        gl_contact_shadows_screen->integer && !(flags & PP_WATERWARP))
         flags |= PP_CONTACT;
 
     if (flags)
         resized = glr.fd.width != glr.framebuffer_width || glr.fd.height != glr.framebuffer_height;
 
     if (resized || gl_waterwarp->modified || gl_bloom->modified ||
-        gl_heathaze->modified || gl_contact_shadows->modified) {
+        gl_heathaze->modified || gl_contact_shadows->modified ||
+        gl_contact_shadows_screen->modified) {
         glr.framebuffer_ok     = GL_InitFramebuffers();
         glr.framebuffer_width  = glr.fd.width;
         glr.framebuffer_height = glr.fd.height;
@@ -887,6 +890,7 @@ static pp_flags_t GL_BindFramebuffer(void)
         gl_bloom->modified     = false;
         gl_heathaze->modified  = false;
         gl_contact_shadows->modified = false;
+        gl_contact_shadows_screen->modified = false;
         if (gl_bloom->integer)
             gl_backend->update_blur();
     }
@@ -936,6 +940,10 @@ void R_RenderFrame(const refdef_t *fd)
         if (glr.fd.fog.sky_factor > 0)
             glr.fog_bits_sky |= GLS_FOG_SKY;
     }
+
+    // contact shadows turned on, off or made stronger
+    if (BSP_SetContactShadows(gl_static.world.cache, GL_BakedContactShadows()))
+        lm.dirty = true;
 
     if (lm.dirty) {
         GL_RebuildLighting();
@@ -1241,6 +1249,7 @@ static void GL_Register(void)
     gl_damageblend_frac = Cvar_Get("gl_damageblend_frac", "0.2", 0);
     gl_waterwarp = Cvar_Get("gl_waterwarp", "0", 0);
     gl_contact_shadows = Cvar_Get("gl_contact_shadows", "0", CVAR_ARCHIVE);
+    gl_contact_shadows_screen = Cvar_Get("gl_contact_shadows_screen", "0", CVAR_ARCHIVE);
     R_InitHeatHaze();
     gl_fog = Cvar_Get("gl_fog", "1", 0);
     gl_bloom = Cvar_Get("gl_bloom", "0", CVAR_ARCHIVE);

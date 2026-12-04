@@ -81,6 +81,7 @@ cvar_t *vk_rt_sunlight;
 cvar_t *vk_rt_entity_shadows;
 cvar_t *vk_refraction;
 cvar_t *vk_contact_shadows;
+cvar_t *vk_contact_shadows_screen;
 cvar_t *vk_rt_rail_light;
 cvar_t *vk_rt_map_lights;
 cvar_t *vk_rt_contact_rays;
@@ -2568,6 +2569,7 @@ bool VKR_Init(bool total)
     vk_waterwarp = Cvar_Get("gl_waterwarp", "0", 0);
     vk_refraction = Cvar_Get("vk_refraction", "0", CVAR_ARCHIVE);
     vk_contact_shadows = Cvar_Get("gl_contact_shadows", "0", CVAR_ARCHIVE);
+    vk_contact_shadows_screen = Cvar_Get("gl_contact_shadows_screen", "0", CVAR_ARCHIVE);
     R_InitHeatHaze();
     vk_bloom_sigma = Cvar_Get("gl_bloom_sigma", "4", 0);
     vk_bloom_lamps = Cvar_Get("gl_bloom_lamps", "1", CVAR_ARCHIVE);

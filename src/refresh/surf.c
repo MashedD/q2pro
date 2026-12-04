@@ -960,6 +960,15 @@ static void set_world_size(const mnode_t *node)
         gl_static.world.size = 2048;
 }
 
+// How strong the contact shadows baked into the lightmap are. With
+// gl_contact_shadows_screen they are found in the depth buffer instead.
+float GL_BakedContactShadows(void)
+{
+    if (gl_contact_shadows_screen->integer)
+        return 0;
+    return Cvar_ClampValue(gl_contact_shadows, 0, 1);
+}
+
 // called from the main loop whenever lighting parameters change
 void GL_RebuildLighting(void)
 {
@@ -1198,6 +1207,11 @@ void GL_LoadWorld(const char *name)
 
     // post process all surfaces
     upload_world_surfaces();
+
+    // contact shadows are baked into the lightmap from the lightmap axes
+    // set up above, and then the lightmap is built again
+    if (BSP_SetContactShadows(bsp, GL_BakedContactShadows()))
+        GL_RebuildLighting();
 
     glr.fd.lightstyles = NULL;
 

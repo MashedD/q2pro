@@ -224,14 +224,16 @@ fail:
     return false;
 }
 
-// Contact shadows read the depth buffer like the reflections do, so they
-// need what those need (MSAA off), but not ray tracing. They are left out
+// Contact shadows found in the depth buffer (gl_contact_shadows_screen;
+// otherwise they are baked into the lightmap) read it like the reflections
+// do, so they need what those need (MSAA off), but not ray tracing. They are left out
 // under water with gl_waterwarp, which moves the view but not the shadows.
 // When the world is drawn with ray queries, it traces its contact shadows
 // itself, and this pass is not needed.
 bool vk_contact_enabled_for_frame(void)
 {
     return vk_contact_shadows && vk_contact_shadows->value > 0.0f &&
+        vk_contact_shadows_screen && vk_contact_shadows_screen->integer &&
         !vk_world_rt_contact_shadows() &&
         vk.fd_valid && !(vk.fd.rdflags & RDF_NOWORLDMODEL) &&
         !((vk.fd.rdflags & RDF_UNDERWATER) && vk_waterwarp &&

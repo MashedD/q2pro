@@ -305,6 +305,7 @@ extern cvar_t *gl_md5_distance;
 extern cvar_t *gl_damageblend_frac;
 extern cvar_t *gl_waterwarp;
 extern cvar_t *gl_contact_shadows;
+extern cvar_t *gl_contact_shadows_screen;
 extern cvar_t *gl_bloom;
 extern cvar_t *gl_drawworld;
 extern cvar_t *gl_bloom_lamps;
@@ -562,6 +563,7 @@ void GL_PushLights(mface_t *surf);
 void GL_UploadLightmaps(void);
 
 void GL_RebuildLighting(void);
+float GL_BakedContactShadows(void);
 void GL_FreeWorld(void);
 void GL_LoadWorld(const char *name);
 

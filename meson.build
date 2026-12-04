@@ -10,6 +10,7 @@ project('q2pro', 'c',
 
 common_src = [
   'src/common/bsp.c',
+  'src/common/bsp_contact.c',
   'src/common/cmd.c',
   'src/common/cmodel.c',
   'src/common/common.c',
