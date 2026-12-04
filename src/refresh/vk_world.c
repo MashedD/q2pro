@@ -24,8 +24,9 @@ static float vk_world_face_alpha(const mface_t *face)
 
 #define VK_BACKFACE_EPSILON 0.01f
 
-// Binds the material map of a world texture for the ray tracing shader, or
-// the default one that marks it as having none.
+// Binds the material map of a world texture for the ray tracing shader:
+// its own, or the one made from it (vk_rt_materials 2), or the default
+// one that marks it as having none.
 static void vk_bind_world_material(VkCommandBuffer cmd, bool ray_pixel,
                                    unsigned texnum)
 {
@@ -35,6 +36,11 @@ static void vk_bind_world_material(VkCommandBuffer cmd, bool ray_pixel,
     const vk_texture_t *map = NULL;
     if (texnum < MAX_RIMAGES && vk.material_texnum[texnum])
         map = vk_texture_for_index(vk.material_texnum[texnum], false);
+#if USE_VULKAN_RAYTRACING
+    else if (texnum < MAX_RIMAGES &&
+             vk.material_generated[texnum].descriptor_set)
+        map = &vk.material_generated[texnum];
+#endif
     VkDescriptorSet set = map && map->descriptor_set ? map->descriptor_set :
         vk.material_default_texture.descriptor_set;
     if (set)

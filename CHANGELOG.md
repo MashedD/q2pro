@@ -19,6 +19,10 @@ All notable changes to this fork are documented here. The format follows
   Vulkan renderer highlights from the lights near them: dynamic lights,
   and with ray tracing the map's lamps, glowing surfaces and the
   flashlight. The effects menu has a "model highlights" entry.
+- `vk_rt_materials 2` makes a material map, when a map loads, for each
+  world texture that has none of its own, so the relief of custom maps
+  stays on their surfaces under ray-traced light as it does with a
+  material pack.
 
 ## [1.8.0] - 2026-12-04
 

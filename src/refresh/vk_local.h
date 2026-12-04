@@ -881,6 +881,11 @@ typedef struct {
     vk_texture_t material_default_texture;
     // material map texture for each world texture, 0 when it has none
     uint16_t material_texnum[MAX_RIMAGES];
+#if USE_VULKAN_RAYTRACING
+    // material maps made from the world textures (vk_rt_materials 2), for
+    // those without one of their own
+    vk_texture_t material_generated[MAX_RIMAGES];
+#endif
     vk_texture_t impact_texture;
     vk_mesh_t skybox;
     vk_mesh_t sprite_quad;
@@ -1309,6 +1314,10 @@ bool vk_create_sampler(VkSampler *sampler);
 bool vk_create_shell_texture(void);
 bool vk_create_shockwave_texture(void);
 bool vk_create_material_default_texture(void);
+#if USE_VULKAN_RAYTRACING
+void vk_make_material_map(const image_t *image, unsigned index,
+                          const byte *pic);
+#endif
 bool vk_create_sky_sampler(VkSampler *sampler);
 bool vk_upload_cubemap(image_t *image, const byte *pic);
 bool vk_upload_texture(image_t *image, byte *pic);
