@@ -480,6 +480,30 @@ static void write_contact_shadow(sizebuf_t *buf)
             return abs(a.z - p.z) < abs(b.z - p.z) ? a - p : p - b;
         }
 
+        vec3 contact_normal(vec2 uv, vec3 s) {
+            vec3 dx = contact_nearer(s, contact_pos(uv + vec2(w_amp.x, 0.0)),
+                                        contact_pos(uv - vec2(w_amp.x, 0.0)));
+            vec3 dy = contact_nearer(s, contact_pos(uv + vec2(0.0, w_amp.y)),
+                                        contact_pos(uv - vec2(0.0, w_amp.y)));
+            vec3 n = normalize(cross(dx, dy));
+            return dot(n, s) > 0.0 ? -n : n;
+        }
+
+        float contact_slope(vec2 uv, vec3 s) {
+            vec2 dx = vec2(contact_pos(uv + vec2(w_amp.x, 0.0)).z,
+                           contact_pos(uv - vec2(w_amp.x, 0.0)).z) - s.z;
+            vec2 dy = vec2(contact_pos(uv + vec2(0.0, w_amp.y)).z,
+                           contact_pos(uv - vec2(0.0, w_amp.y)).z) - s.z;
+            return max(min(abs(dx.x), abs(dx.y)), min(abs(dy.x), abs(dy.y)));
+        }
+
+        float contact_exit(vec2 a, vec2 b) {
+            vec2 d = b - a;
+            vec2 f = mix(-a, 1.0 - a, step(0.0, d)) / max(abs(d), vec2(1e-6)) * sign(d);
+            f = mix(f, vec2(1.0), lessThan(abs(d), vec2(1e-6)));
+            return clamp(min(f.x, f.y), 0.0, 1.0);
+        }
+
         float contact_darkness(vec2 uv) {
             if (texture(u_texture, uv).r >= 0.99999)
                 return 0.0;
@@ -488,58 +512,76 @@ static void write_contact_shadow(sizebuf_t *buf)
             if (dist < 16.0)
                 return 0.0;
 
-            vec3 dx = contact_nearer(p, contact_pos(uv + vec2(w_amp.x, 0.0)),
-                                        contact_pos(uv - vec2(w_amp.x, 0.0)));
-            vec3 dy = contact_nearer(p, contact_pos(uv + vec2(0.0, w_amp.y)),
-                                        contact_pos(uv - vec2(0.0, w_amp.y)));
-            vec3 n = normalize(cross(dx, dy));
-            if (dot(n, p) > 0.0)
-                n = -n;
-
+            vec3 n = contact_normal(uv, p);
             float len = u_heightfog_end.w;
             vec3 origin = p + n * (0.5 + dist * 0.003);
-            float bias = 0.5 + dist * 0.004;
+            float bias = 0.5 + dist * 0.004 + 2.0 * min(contact_slope(uv, p), len * 0.25);
             float occlusion = 0.0;
             float seen = 0.0;
 
-            for (int k = 0; k < 4; k++) {
-                float angle = (float(k) + 0.5) * 1.5707963;
+            for (int k = 0; k < 8; k++) {
+                float angle = (float(k) + 0.5) * 0.7853982;
                 vec3 side = cos(angle) * u_heightfog_end.xyz + sin(angle) * u_vieworg.xyz;
                 vec3 dir = normalize(u_heightfog_start.xyz + side);
-                if (dot(n, dir) < 0.05) {
+                float weight = smoothstep(0.25, 0.5, dot(n, dir));
+                if (weight <= 0.0) {
                     seen += 1.0;
                     continue;
                 }
                 float blocked = 0.0;
-                float through = 0.0;
+                float through = 1.0;
                 float last_t = 0.0;
                 float last_behind = 0.0;
-                for (int i = 1; i <= 10; i++) {
-                    float t = len * (float(i) - (float(k) + 0.5) * 0.25) / 10.0;
+                vec3 last_q = origin;
+                vec2 last_uv = uv;
+                for (int i = 1; i <= 8; i++) {
+                    float t = len * (float(i) - 0.25 - 0.5 * (float(k) + 0.5) * 0.125) / 8.0;
                     vec3 q = origin + dir * t;
-                    if (q.z > -1.0)
+                    if (q.z > -1.0) {
+                        through = last_t / len;
                         break;
+                    }
                     vec2 quv = contact_uv(q);
-                    if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0))))
+                    if (any(lessThan(quv, vec2(0.0))) || any(greaterThan(quv, vec2(1.0)))) {
+                        through = mix(last_t, t, contact_exit(last_uv, quv)) / len;
                         break;
-                    through = float(i) / 10.0;
-                    float behind = contact_pos(quv).z - q.z;
-                    if (behind > bias && behind < len * 1.5) {
-                        float f = clamp((bias - last_behind) /
-                                        max(behind - last_behind, 0.001), 0.0, 1.0);
+                    }
+                    vec3 s = contact_pos(quv);
+                    float behind = s.z - q.z;
+                    float f = -1.0;
+                    if (behind > bias && behind < len) {
+                        f = clamp((bias - last_behind) /
+                                  max(behind - last_behind, 0.001), 0.0, 1.0);
+                    } else if (behind >= len) {
+                        vec3 ns = contact_normal(quv, s);
+                        float d0 = dot(last_q - s, ns);
+                        float d1 = dot(q - s, ns);
+                        if (d1 < 0.0 && d0 > d1 && -d1 < len / 8.0 * 1.5 + bias) {
+                            float g = clamp(d0 / (d0 - d1), 0.0, 1.0);
+                            vec3 c = mix(last_q, q, g);
+                            if (abs(contact_pos(contact_uv(c)).z - c.z) < bias + len / 8.0)
+                                f = g;
+                        }
+                    }
+                    if (f >= 0.0) {
                         float d = mix(last_t, t, f) / len;
-                        blocked = (1.0 - d * d) * (1.0 - smoothstep(len, len * 1.5, behind));
+                        vec2 edge = min(quv, 1.0 - quv);
+                        float sure = smoothstep(0.0, 0.03, min(edge.x, edge.y));
+                        blocked = (1.0 - d * d) * sure;
+                        through = mix(d, 1.0, sure);
                         break;
                     }
                     last_t = t;
                     last_behind = behind;
+                    last_q = q;
+                    last_uv = quv;
                 }
-                occlusion += blocked;
-                seen += blocked > 0.0 ? 1.0 : through;
+                occlusion += blocked * weight;
+                seen += through * weight + 1.0 - weight;
             }
 
             float fade = 1.0 - smoothstep(1200.0, 2000.0, dist);
-            return clamp(occlusion / max(seen, 2.0) * u_heightfog_start.w * 1.5 * fade, 0.0, 0.85);
+            return clamp(occlusion / max(seen, 4.0) * u_heightfog_start.w * 1.5 * fade, 0.0, 0.85);
         }
     )
 }
