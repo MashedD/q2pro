@@ -368,7 +368,18 @@ float contact_occlusion(vec3 normal, int first, int stride)
         if (hit < 0.0)
             continue;
         float d = hit / reach;
-        occlusion += (1.0 - d * d) * weight;
+        float blocked = (1.0 - d * d) * weight;
+        // A ray that hits right away may only have met a low lip, such as
+        // the edge of a ramp, which then drew a black line along it as if
+        // it were a wall. The same ray from 6 units higher passes over a
+        // lip but not a wall or a step, and the lip then darkens a little.
+        if (hit < 8.0) {
+            float over = trace_closest_hit_distance(origin + normal * 6.0,
+                                                    direction, reach);
+            if (over < 0.0 || over > hit + 24.0)
+                blocked *= 0.25;
+        }
+        occlusion += blocked;
     }
     return occlusion;
 }
