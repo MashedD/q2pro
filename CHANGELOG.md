@@ -8,9 +8,14 @@ All notable changes to this fork are documented here. The format follows
 
 ### Added
 
-- `gl_contact_shadows` darkens the floor where models stand on it, under
-  ledges and in corners, from the depth buffer, in both the OpenGL (GLSL)
-  and Vulkan renderers. The effects menu has a "contact shadows" entry.
+- `gl_contact_shadows` darkens the floor under ledges, in corners and
+  where walls meet it, in both the OpenGL (GLSL) and Vulkan renderers. The
+  shadows are baked into the lightmap when the map loads, so they cost
+  nothing while playing and stay put when the camera turns; with ray
+  tracing they are traced once into an atlas of their own.
+  `gl_contact_shadows_screen` finds them in the depth buffer of the view
+  instead, which shadows models too but changes as the camera turns. The
+  effects menu has a "contact shadows" entry.
 - `vk_refraction` makes glass and translucent water bend what is seen
   through them, with colored fringes, in the Vulkan renderer. The effects
   menu has a "glass and water refraction" entry.
@@ -50,10 +55,6 @@ All notable changes to this fork are documented here. The format follows
 ## [1.7.5] - 2026-11-29
 
 ### Changed
-
-- With ray tracing, the world's contact shadows (`gl_contact_shadows`) are
-  traced once when the map loads instead of in every frame, which makes
-  them about 4 ms faster at 1440p.
 
 - Ray-traced model shadows, sunlight and map lights skip models far from
   each ray, which makes them several times faster on maps with many

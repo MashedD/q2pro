@@ -1210,7 +1210,8 @@ bool GL_InitFramebuffers(void)
 {
     int scene_w = 0, scene_h = 0, bloom_w = 0, bloom_h = 0;
 
-    bool contact = gl_contact_shadows->value > 0;
+    bool contact = gl_contact_shadows->value > 0 &&
+        gl_contact_shadows_screen->integer;
 
     if (gl_waterwarp->integer || gl_bloom->integer ||
         gl_heathaze->value > 0 || contact) {

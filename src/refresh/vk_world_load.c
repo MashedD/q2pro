@@ -1837,6 +1837,10 @@ void vk_rebuild_world_lighting(void)
     bool styles_modified = vk_world_lightstyles_modified(vk.fd_valid ? &vk.fd : NULL);
     bool lighting_modified = vk_world_lighting_modified();
 
+    // contact shadows turned on, off or made stronger change the lightmap
+    if (BSP_SetContactShadows(vk.world.cache, vk_world_baked_contact_shadows()))
+        lighting_modified = true;
+
     if (!vk.world.cache || (!lighting_modified && !styles_modified))
         return;
 
@@ -2048,6 +2052,9 @@ void vk_load_world(const char *name)
         vk_load_rt_materials();
 #endif
     vk_prepare_world_surfaces(bsp);
+    // baked from the lightmap axes set up above, into the lightmap the
+    // world is built with
+    BSP_SetContactShadows(bsp, vk_world_baked_contact_shadows());
 
     if (!vk_build_world_mesh(bsp, NULL))
         Com_WPrintf("Couldn't build Vulkan world mesh: %s\n", Com_GetLastError());

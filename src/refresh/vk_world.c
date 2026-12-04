@@ -1162,6 +1162,24 @@ bool vk_world_rt_contact_shadows(void)
         vk_world_rt_lighting();
 }
 
+// How strong the contact shadows baked into the lightmap are: not with
+// gl_contact_shadows_screen, which finds them in the depth buffer, and not
+// when ray tracing will trace them. This is asked before the world is
+// built, so it looks only at what ray tracing needs from the device and
+// the cvars.
+float vk_world_baked_contact_shadows(void)
+{
+    if (!vk_contact_shadows || vk_contact_shadows->value <= 0.0f ||
+        (vk_contact_shadows_screen && vk_contact_shadows_screen->integer))
+        return 0.0f;
+#if USE_VULKAN_RAYTRACING
+    if (vk.raytracing_active && vk.raytracing_pixel_ready &&
+        vk_pixel_lightmap_mode() >= 2 && !vk_world_special_light_mode())
+        return 0.0f;
+#endif
+    return Cvar_ClampValue(vk_contact_shadows, 0.0f, 1.0f);
+}
+
 // the world is drawn per pixel with ray tracing, which is where the ray
 // traced lights work
 bool vk_world_rt_lighting(void)
