@@ -263,17 +263,30 @@ static void DrawGrid(void)
     int pages = (m_skins.numEntries + perpage - 1) / perpage;
     int shown = m_skins.hovered >= 0 ? m_skins.hovered : m_skins.selected;
     int bottom = m_skins.y + m_skins.rows * CELL_SIZE + CONCHAR_HEIGHT;
+    int chars = max(m_skins.cols * CELL_SIZE / CONCHAR_WIDTH, 1);
 
+    // two lines under the grid, cut to its width: a narrow grid has no
+    // room for both on one
     Q_snprintf(scratch, sizeof(scratch), "%s / %s", ModelName(shown),
                SkinName(shown));
+    scratch[min(chars, sizeof(scratch) - 1)] = 0;
     UI_DrawString(m_skins.x, bottom, UI_LEFT | UI_ALTCOLOR, scratch);
     Q_snprintf(scratch, sizeof(scratch), "page %d of %d, %d skins",
                first / perpage + 1, pages, m_skins.numEntries);
-    UI_DrawString(m_skins.x + m_skins.cols * CELL_SIZE, bottom, UI_RIGHT,
-                  scratch);
-    UI_DrawString(uis.width / 2, uis.height - CONCHAR_HEIGHT * 2, UI_CENTER,
-                  "Enter: take  PgUp/PgDn: page  letter: model  "
-                  "drag model: turn");
+    scratch[min(chars, sizeof(scratch) - 1)] = 0;
+    UI_DrawString(m_skins.x, bottom + CONCHAR_HEIGHT, UI_LEFT, scratch);
+
+    // the help on one line if the screen is wide enough, else on two
+    static const char help1[] = "Enter: take  PgUp/PgDn: page";
+    static const char help2[] = "letter: model  drag model: turn";
+    int y = uis.height - CONCHAR_HEIGHT * 2;
+    if ((int)(sizeof(help1) + sizeof(help2)) * CONCHAR_WIDTH <= uis.width) {
+        Q_concat(scratch, sizeof(scratch), help1, "  ", help2);
+        UI_DrawString(uis.width / 2, y, UI_CENTER, scratch);
+    } else {
+        UI_DrawString(uis.width / 2, y - CONCHAR_HEIGHT, UI_CENTER, help1);
+        UI_DrawString(uis.width / 2, y, UI_CENTER, help2);
+    }
 }
 
 static void Draw(menuFrameWork_t *self)
@@ -310,7 +323,8 @@ static void Size(menuFrameWork_t *self)
     // the grid takes the left two thirds, the model the rest
     int grid_w = uis.width * 2 / 3 - CONCHAR_WIDTH * 2;
     int top = CONCHAR_HEIGHT * 4;
-    int grid_h = uis.height - top - CONCHAR_HEIGHT * 5;
+    // room below for the two lines about the selection and two of help
+    int grid_h = uis.height - top - CONCHAR_HEIGHT * 7;
 
     m_skins.cols = max(grid_w / CELL_SIZE, 1);
     m_skins.rows = max(grid_h / CELL_SIZE, 1);
