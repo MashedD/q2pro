@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-05
+
 ### Fixed
 
 - Client demos no longer contain hit markers (`TE_DAMAGE_DEALT`). R1Q2,
@@ -494,7 +496,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/MashedD/q2pro/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/MashedD/q2pro/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/MashedD/q2pro/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/MashedD/q2pro/compare/v1.7.5...v1.8.0
