@@ -6,13 +6,22 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-05
+
 ### Added
 
-- A player skin browser ("browse skins..." in Player Setup, or
-  `pushmenu playerskins`) shows every skin of every model as a grid of
-  icons, a page at a time, with the selected one beside it as a model.
+- A player skin browser ("player skins" in Options, "browse skins..." in
+  Player Setup, or `pushmenu playerskins`) shows every skin of every
+  model as a grid of icons, a page at a time, with the selected one
+  beside it as a model.
 - The player model in Player Setup and in the skin browser can be turned
   by dragging it with the mouse.
+
+### Fixed
+
+- The Vulkan renderer loads MD2 models with fewer than three texture
+  coordinates, such as the placeholder weapons of some player models,
+  instead of warning "Couldn't load Vulkan model".
 
 ## [1.9.0] - 2026-12-04
 
@@ -475,7 +484,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/MashedD/q2pro/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/MashedD/q2pro/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/MashedD/q2pro/compare/v1.7.5...v1.8.0
 [1.7.5]: https://github.com/MashedD/q2pro/compare/v1.7.4...v1.7.5
