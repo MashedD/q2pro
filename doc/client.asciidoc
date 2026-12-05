@@ -514,8 +514,8 @@ non-zero value; clients without the key, such as older Q2PRO or R1Q2,
 drop the connection on that unknown temp entity. The bundled baseq2 game
 does this for hits on monsters and players.
 +
-Hit markers are not written to client demos or relayed to GTV, which use
-protocol 34: other clients would stop on them with ‘bad type’.
+Hit markers are not written to client demos, server MVD recordings or GTV
+streams, which other clients replay: they would stop on them with ‘bad type’.
 
 Sound Subsystem
 ~~~~~~~~~~~~~~~

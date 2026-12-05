@@ -12,6 +12,9 @@ All notable changes to this fork are documented here. The format follows
   q2pro_m and Q2PRO from before hit marker support stopped playing such a
   demo on the first hit with "CL_ParseTEntPacket: bad type". GTV relays
   leave them out too.
+- Server MVD recordings and GTV streams no longer contain hit markers, and
+  MVD playback drops those recorded by older servers, so spectators and
+  demo sites using other clients do not stop on them.
 
 ## [1.10.0] - 2026-12-05
 
