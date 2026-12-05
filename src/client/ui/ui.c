@@ -645,6 +645,7 @@ void UI_Init(void)
 
     // load built-in menus
     M_Menu_PlayerConfig();
+    M_Menu_PlayerSkins();
     M_Menu_Servers();
     M_Menu_Demos();
 

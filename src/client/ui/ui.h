@@ -269,6 +269,17 @@ typedef struct {
 void PlayerModel_Load(void);
 void PlayerModel_Free(void);
 
+// Turning the player model of a menu with the mouse or keys.
+typedef struct {
+    bool    dragging;
+    int     lastx, lasty;
+    float   yaw, pitch;
+} modelSpin_t;
+
+menuSound_t ModelSpin_Key(modelSpin_t *spin, const refdef_t *view, int key);
+void ModelSpin_Apply(modelSpin_t *spin, entity_t *ents, int count,
+                     const vec3_t angles);
+
 #define MAX_MENU_DEPTH    8
 
 // animated menu cursor
@@ -358,5 +369,6 @@ void        Menu_Pop(menuFrameWork_t *menu);
 void        Menu_Free(menuFrameWork_t *menu);
 
 void M_Menu_PlayerConfig(void);
+void M_Menu_PlayerSkins(void);
 void M_Menu_Demos(void);
 void M_Menu_Servers(void);

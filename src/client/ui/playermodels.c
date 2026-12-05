@@ -161,3 +161,84 @@ void PlayerModel_Free(void)
 
     uis.numPlayerModels = 0;
 }
+
+/*
+=============================================================================
+
+TURNING THE MODEL
+
+=============================================================================
+*/
+
+// Whether the mouse is over the 3D view, which is in pixels while the
+// mouse is in the menu's scaled units.
+static bool MouseInView(const refdef_t *view)
+{
+    float x = uis.mouseCoords[0] / uis.scale;
+    float y = uis.mouseCoords[1] / uis.scale;
+
+    return x >= view->x && x < view->x + view->width &&
+           y >= view->y && y < view->y + view->height;
+}
+
+/*
+ModelSpin_Key
+
+Dragging over the model with the left button turns it, the right button
+turns it back to face the camera, and "," and "." turn it by 15 degrees.
+Returns QMS_NOTHANDLED for any other key.
+*/
+menuSound_t ModelSpin_Key(modelSpin_t *spin, const refdef_t *view, int key)
+{
+    switch (key) {
+    case K_MOUSE1:
+        if (!MouseInView(view))
+            return QMS_NOTHANDLED;
+        spin->dragging = true;
+        spin->lastx = uis.mouseCoords[0];
+        spin->lasty = uis.mouseCoords[1];
+        return QMS_SILENT;
+    case K_MOUSE2:
+        if (!MouseInView(view))
+            return QMS_NOTHANDLED;
+        spin->yaw = spin->pitch = 0;
+        return QMS_MOVE;
+    case ',':
+        spin->yaw -= 15;
+        return QMS_SILENT;
+    case '.':
+        spin->yaw += 15;
+        return QMS_SILENT;
+    default:
+        return QMS_NOTHANDLED;
+    }
+}
+
+/*
+ModelSpin_Apply
+
+Follows the mouse while the left button is held, and turns the entities
+from angles by how far they have been turned. Called every frame.
+*/
+void ModelSpin_Apply(modelSpin_t *spin, entity_t *ents, int count,
+                     const vec3_t angles)
+{
+    if (spin->dragging) {
+        if (Key_IsDown(K_MOUSE1)) {
+            spin->yaw += (uis.mouseCoords[0] - spin->lastx) * 0.8f;
+            spin->pitch += (uis.mouseCoords[1] - spin->lasty) * 0.4f;
+            spin->pitch = Q_clipf(spin->pitch, -30, 30);
+            spin->lastx = uis.mouseCoords[0];
+            spin->lasty = uis.mouseCoords[1];
+        } else {
+            spin->dragging = false;
+        }
+    }
+    spin->yaw = anglemod(spin->yaw);
+
+    for (int i = 0; i < count; i++) {
+        ents[i].angles[PITCH] = angles[PITCH] + spin->pitch;
+        ents[i].angles[YAW] = angles[YAW] + spin->yaw;
+        ents[i].angles[ROLL] = angles[ROLL];
+    }
+}

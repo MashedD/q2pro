@@ -2424,6 +2424,17 @@ softlink <name> <target>::
     symbolic links are only effective when _name_ was not found as regular
     file.
 
+pushmenu playerskins::
+    Opens the player skin browser: every skin of every player model as a
+    grid of its icons, a page at a time, with the selected one beside it as
+    a model. Click a skin or move to it with the arrow keys; double-click,
+    Enter or Space takes it and sets ‘skin’. Page Up, Page Down and the
+    mouse wheel turn the pages, Home and End go to the first and last skin,
+    and a letter or digit jumps to the next model whose name starts with
+    it. Drag the model with the left mouse button to turn it, press the
+    right button over it to turn it back, or use ‘,’ and ‘.’. Player Setup
+    opens it with "browse skins...", and its model turns the same way.
+
 softunlink [-ah] <name>::
     Deletes soft symbolic link with the specified _name_, or all soft symbolic
     links. Supported options are reproduced below.

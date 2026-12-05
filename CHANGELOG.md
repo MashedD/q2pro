@@ -6,6 +6,14 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A player skin browser ("browse skins..." in Player Setup, or
+  `pushmenu playerskins`) shows every skin of every model as a grid of
+  icons, a page at a time, with the selected one beside it as a model.
+- The player model in Player Setup and in the skin browser can be turned
+  by dragging it with the mouse.
+
 ## [1.9.0] - 2026-12-04
 
 ### Added
