@@ -35,6 +35,7 @@ typedef struct {
     menuField_t         name;
     menuSpinControl_t   model;
     menuSpinControl_t   skin;
+    menuAction_t        browse;
     menuSpinControl_t   hand;
 
     refdef_t    refdef;
@@ -42,11 +43,15 @@ typedef struct {
 
     unsigned    time;
     unsigned    oldTime;
+    modelSpin_t spin;
 
     char *pmnames[MAX_PLAYERMODELS + 1];
 } m_player_t;
 
 static m_player_t    m_player;
+
+static const vec3_t model_origin = { 40.0f, 0.0f, 0.0f };
+static const vec3_t model_angles = { 0.0f, 260.0f, 0.0f };
 
 static const char *const handedness[] = {
     "right",
@@ -125,6 +130,7 @@ static void Draw(menuFrameWork_t *self)
     for (i = 0; i < m_player.refdef.num_entities; i++) {
         m_player.entities[i].backlerp = backlerp;
     }
+    ModelSpin_Apply(&m_player.spin, m_player.entities, 2, model_angles);
 
     Menu_Draw(self);
 
@@ -179,6 +185,10 @@ static void Size(menuFrameWork_t *self)
     m_player.skin.generic.y     = y;
     y += MENU_SPACING;
 
+    m_player.browse.generic.x   = x;
+    m_player.browse.generic.y   = y;
+    y += MENU_SPACING;
+
     m_player.hand.generic.x     = x;
     m_player.hand.generic.y     = y;
 }
@@ -216,7 +226,8 @@ static void Pop(menuFrameWork_t *self)
     Cvar_SetEx("hand", va("%d", m_player.hand.curvalue), FROM_CONSOLE);
 }
 
-static bool Push(menuFrameWork_t *self)
+// Sets the model and skin controls to the "skin" cvar.
+static void SyncSkin(void)
 {
     char currentdirectory[MAX_QPATH];
     char currentskin[MAX_QPATH];
@@ -224,15 +235,6 @@ static bool Push(menuFrameWork_t *self)
     int currentdirectoryindex = 0;
     int currentskinindex = 0;
     char *p;
-
-    // find and register all player models
-    if (!uis.numPlayerModels) {
-        PlayerModel_Load();
-        if (!uis.numPlayerModels) {
-            Com_Printf("No player models found.\n");
-            return false;
-        }
-    }
 
     Cvar_VariableStringBuffer("skin", currentdirectory, sizeof(currentdirectory));
 
@@ -258,14 +260,48 @@ static bool Push(menuFrameWork_t *self)
         }
     }
 
-    IF_Init(&m_player.name.field, m_player.name.width, m_player.name.width);
-    IF_Replace(&m_player.name.field, Cvar_VariableString("name"));
-
     m_player.model.curvalue = currentdirectoryindex;
     m_player.model.itemnames = m_player.pmnames;
 
     m_player.skin.curvalue = currentskinindex;
     m_player.skin.itemnames = uis.pmi[currentdirectoryindex].skindisplaynames;
+}
+
+// back from the skin browser, which may have changed the skin
+static void Expose(menuFrameWork_t *self)
+{
+    SyncSkin();
+    SpinControl_Init(&m_player.skin);
+    ReloadMedia();
+}
+
+static menuSound_t Browse(menuCommon_t *self)
+{
+    menuFrameWork_t *menu = UI_FindMenu("playerskins");
+
+    if (!menu)
+        return QMS_BEEP;
+    // the browser starts at the skin chosen here
+    Pop(&m_player.menu);
+    UI_PushMenu(menu);
+    return QMS_IN;
+}
+
+static bool Push(menuFrameWork_t *self)
+{
+    // find and register all player models
+    if (!uis.numPlayerModels) {
+        PlayerModel_Load();
+        if (!uis.numPlayerModels) {
+            Com_Printf("No player models found.\n");
+            return false;
+        }
+    }
+
+    SyncSkin();
+
+    IF_Init(&m_player.name.field, m_player.name.width, m_player.name.width);
+    IF_Replace(&m_player.name.field, Cvar_VariableString("name"));
 
     m_player.hand.curvalue = Cvar_VariableInteger("hand");
     if (m_player.hand.curvalue < 0 || m_player.hand.curvalue > 2)
@@ -290,6 +326,15 @@ static bool Push(menuFrameWork_t *self)
     return true;
 }
 
+// dragging over the model turns it
+static menuSound_t Keydown(menuFrameWork_t *self, int key)
+{
+    // "," and "." would go into the name field
+    if (key == ',' || key == '.')
+        return QMS_NOTHANDLED;
+    return ModelSpin_Key(&m_player.spin, &m_player.refdef, key);
+}
+
 static void Free(menuFrameWork_t *self)
 {
     Z_Free(m_player.menu.items);
@@ -298,13 +343,12 @@ static void Free(menuFrameWork_t *self)
 
 void M_Menu_PlayerConfig(void)
 {
-    static const vec3_t origin = { 40.0f, 0.0f, 0.0f };
-    static const vec3_t angles = { 0.0f, 260.0f, 0.0f };
-
     m_player.menu.name = "players";
     m_player.menu.push = Push;
     m_player.menu.pop = Pop;
     m_player.menu.size = Size;
+    m_player.menu.expose = Expose;
+    m_player.menu.keydown = Keydown;
     m_player.menu.draw = Draw;
     m_player.menu.free = Free;
     m_player.menu.image = uis.backgroundHandle;
@@ -312,14 +356,14 @@ void M_Menu_PlayerConfig(void)
     m_player.menu.transparent = uis.transparent;
 
     m_player.entities[0].flags = RF_FULLBRIGHT;
-    VectorCopy(angles, m_player.entities[0].angles);
-    VectorCopy(origin, m_player.entities[0].origin);
-    VectorCopy(origin, m_player.entities[0].oldorigin);
+    VectorCopy(model_angles, m_player.entities[0].angles);
+    VectorCopy(model_origin, m_player.entities[0].origin);
+    VectorCopy(model_origin, m_player.entities[0].oldorigin);
 
     m_player.entities[1].flags = RF_FULLBRIGHT;
-    VectorCopy(angles, m_player.entities[1].angles);
-    VectorCopy(origin, m_player.entities[1].origin);
-    VectorCopy(origin, m_player.entities[1].oldorigin);
+    VectorCopy(model_angles, m_player.entities[1].angles);
+    VectorCopy(model_origin, m_player.entities[1].origin);
+    VectorCopy(model_origin, m_player.entities[1].oldorigin);
 
     m_player.refdef.num_entities = 0;
     m_player.refdef.entities = m_player.entities;
@@ -340,6 +384,11 @@ void M_Menu_PlayerConfig(void)
     m_player.skin.generic.name = "skin";
     m_player.skin.generic.change = Change;
 
+    m_player.browse.generic.type = MTYPE_ACTION;
+    m_player.browse.generic.name = "browse skins...";
+    m_player.browse.generic.status = "All skins of all models as pictures, a page at a time";
+    m_player.browse.generic.activate = Browse;
+
     m_player.hand.generic.type = MTYPE_SPINCONTROL;
     m_player.hand.generic.name = "handedness";
     m_player.hand.itemnames = (char **)handedness;
@@ -347,6 +396,7 @@ void M_Menu_PlayerConfig(void)
     Menu_AddItem(&m_player.menu, &m_player.name);
     Menu_AddItem(&m_player.menu, &m_player.model);
     Menu_AddItem(&m_player.menu, &m_player.skin);
+    Menu_AddItem(&m_player.menu, &m_player.browse);
     Menu_AddItem(&m_player.menu, &m_player.hand);
 
     List_Append(&ui_menus, &m_player.menu.entry);

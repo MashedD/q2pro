@@ -75,6 +75,7 @@ ui_src = [
   'src/client/ui/demos.c',
   'src/client/ui/menu.c',
   'src/client/ui/playerconfig.c',
+  'src/client/ui/playerskins.c',
   'src/client/ui/playermodels.c',
   'src/client/ui/script.c',
   'src/client/ui/servers.c',
