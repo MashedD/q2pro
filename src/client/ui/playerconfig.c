@@ -45,6 +45,9 @@ typedef struct {
     unsigned    oldTime;
     modelSpin_t spin;
 
+    // "skin" as last shown here, to notice when the skin browser sets it
+    char shownskin[MAX_QPATH];
+
     char *pmnames[MAX_PLAYERMODELS + 1];
 } m_player_t;
 
@@ -111,10 +114,18 @@ static void RunFrame(void)
     }
 }
 
+static void Expose(menuFrameWork_t *self);
+
 static void Draw(menuFrameWork_t *self)
 {
     float backlerp;
     int i;
+
+    // A menu is not told when the one above it closes. The skin browser
+    // opened from here sets "skin" and closes: show its choice, or
+    // leaving this menu would write the old one back.
+    if (strcmp(Cvar_VariableString("skin"), m_player.shownskin))
+        Expose(self);
 
     m_player.refdef.time = uis.realtime * 0.001f;
 
@@ -237,6 +248,7 @@ static void SyncSkin(void)
     char *p;
 
     Cvar_VariableStringBuffer("skin", currentdirectory, sizeof(currentdirectory));
+    Q_strlcpy(m_player.shownskin, currentdirectory, sizeof(m_player.shownskin));
 
     if ((p = strchr(currentdirectory, '/')) || (p = strchr(currentdirectory, '\\'))) {
         *p++ = 0;
