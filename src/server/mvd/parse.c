@@ -397,6 +397,12 @@ static void MVD_ParseUnicast(mvd_t *mvd, bool reliable, int extrabits)
             // send remaining data and return
             data = msg_read.data + msg_read.readcount - 1;
             length = last - msg_read.readcount + 1;
+            // hit markers recorded by older servers: drop them, since
+            // spectators may use clients that stop on them ("bad type")
+            if (cmd == svc_temp_entity && length > 1 && data[1] == TE_DAMAGE_DEALT) {
+                msg_read.readcount = last;
+                return;
+            }
             if (!mvd->demoseeking)
                 MVD_UnicastSend(mvd, reliable, data, length, player);
             msg_read.readcount = last;

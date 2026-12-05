@@ -1163,6 +1163,13 @@ static bool filter_unicast_data(const edict_t *ent)
         return !memcmp(msg_write.data + 1, "play ", 5);
     }
 
+    // discard hit markers: MVD viewers relay them to any client, and
+    // clients without hit marker support stop on them with "bad type"
+    if (cmd == svc_temp_entity && msg_write.cursize > 1 &&
+        msg_write.data[1] == TE_DAMAGE_DEALT) {
+        return false;
+    }
+
     // if there is no dummy client, don't discard anything
     if (!mvd.dummy) {
         return true;
