@@ -248,6 +248,7 @@ begin options
     //title "Options"
     banner m_banner_options
     action "player setup" pushmenu players
+    action "player skins" pushmenu playerskins
     action "input setup" pushmenu input
     action "key bindings" pushmenu keys
     action "weapon bindings" pushmenu weapons
