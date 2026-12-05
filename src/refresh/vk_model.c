@@ -211,7 +211,7 @@ static bool vk_check_md2_bounds(const dmd2header_t *header, size_t length)
         return false;
     if (header->num_skins > MD2_MAX_SKINS ||
         header->num_xyz < 3 || header->num_xyz > MD2_MAX_VERTS ||
-        header->num_st < 3 || header->num_tris < 1 ||
+        header->num_st < 1 || header->num_tris < 1 ||
         header->num_tris > MD2_MAX_TRIANGLES ||
         header->num_frames < 1 || header->num_frames > MD2_MAX_FRAMES)
         return false;
