@@ -1356,6 +1356,12 @@ void CL_ParseServerMessage(void)
         case svc_temp_entity:
             CL_ParseTEntPacket();
             CL_ParseTEnt();
+            // hit markers are not part of protocol 34: R1Q2, older Q2PRO
+            // and other clients reading the demo or GTV stream would stop
+            // with "bad type", so keep them out of both
+            if (te.type == TE_DAMAGE_DEALT) {
+                continue;
+            }
             break;
 
         case svc_muzzleflash:
