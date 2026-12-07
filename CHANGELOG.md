@@ -6,6 +6,15 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `cl_itemtint`, `cl_weapontint` and `cl_ammotint` match the current
+  q2dl-skins-tinted-items-ammo-weapons pack again: Railgun and Slugs are
+  green, HyperBlaster and Cells purple, BFG yellow, and Grenades, hand
+  grenades and grenades in flight orange like the Grenade Launcher. The
+  colors were still those of an older pack (purple Railgun, green
+  HyperBlaster, Cells, BFG and Grenades).
+
 ## [1.10.1] - 2026-12-05
 
 ### Fixed
