@@ -6,14 +6,17 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-07
+
 ### Fixed
 
-- `cl_itemtint`, `cl_weapontint` and `cl_ammotint` match the current
-  q2dl-skins-tinted-items-ammo-weapons pack again: Railgun and Slugs are
-  green, HyperBlaster and Cells purple, BFG yellow, and Grenades, hand
-  grenades and grenades in flight orange like the Grenade Launcher. The
-  colors were still those of an older pack (purple Railgun, green
-  HyperBlaster, Cells, BFG and Grenades).
+- `cl_itemtint`, `cl_weapontint`, `cl_guntint` and `cl_ammotint` match the
+  current q2dl-skins-tinted-items-ammo-weapons pack again: Railgun and Slugs
+  are green, HyperBlaster and Cells purple, BFG yellow, and Grenades, hand
+  grenades and grenades in flight orange like the Grenade Launcher, on the
+  map, in other players' hands and in first person. The colors were still
+  those of an older pack (purple Railgun, green HyperBlaster, Cells, BFG
+  and Grenades).
 
 ## [1.10.1] - 2026-12-05
 
@@ -505,7 +508,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.2...HEAD
+[1.10.2]: https://github.com/MashedD/q2pro/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/MashedD/q2pro/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/MashedD/q2pro/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/MashedD/q2pro/compare/v1.8.0...v1.9.0
