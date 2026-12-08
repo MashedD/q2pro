@@ -6,6 +6,14 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- With Vulkan ray tracing, `vk_rt_light_ripples` at 0.5 or more no longer
+  turns off specular highlights, glints and the relief of material maps
+  when `vk_rt_specular` is 1 (as in the Raytracing max profile). The
+  shader read the packed controls one too high, which carried into the
+  fields above and read specular as 0, so walls and floors looked flat.
+
 ## [1.10.2] - 2026-12-07
 
 ### Fixed

@@ -617,9 +617,19 @@ float fog_turbulence_scale(float packed, vec3 position, float time)
     return 1.0 + wave * strength * 0.35;
 }
 
+// The CPU packs whole numbers up to 2^24 - 1 into these floats. Above 2^23
+// floats are one apart, so adding 0.5 before floor() would round an odd
+// value up to the next even one and carry into the fields above, as
+// specular 1 with light ripples 0.5 or more did (specular read as 0).
+// round() keeps a whole number as it is.
+uint rt_packed_bits(float packed)
+{
+    return uint(clamp(round(packed), 0.0, 16777215.0));
+}
+
 vec4 rt_controls(float packed)
 {
-    uint bits = uint(clamp(floor(packed + 0.5), 0.0, 16777215.0));
+    uint bits = rt_packed_bits(packed);
     return vec4(float(bits & 63u) / 63.0,
                 float((bits >> 6) & 63u) / 63.0,
                 float((bits >> 12) & 15u) / 15.0,
@@ -628,7 +638,7 @@ vec4 rt_controls(float packed)
 
 float rt_light_ripple_control(float packed)
 {
-    uint bits = uint(clamp(floor(packed + 0.5), 0.0, 16777215.0));
+    uint bits = rt_packed_bits(packed);
     return float((bits >> 20) & 15u) / 15.0;
 }
 
