@@ -1696,6 +1696,23 @@ static void CL_PlaySound_f(void)
     }
 }
 
+static void CL_PlayChannel_f(void)
+{
+    const char *arg = Cmd_Argv(1);
+    char name[MAX_QPATH];
+    int channel;
+
+    if (Cmd_Argc() != 3 || strlen(arg) > 2 || !COM_IsUint(arg) ||
+        (channel = Q_atoi(arg)) < 1 || channel > MAX_LOCAL_SOUND_CHANNELS) {
+        Com_Printf("Usage: %s <1-%d> <sound>\n", Cmd_Argv(0), MAX_LOCAL_SOUND_CHANNELS);
+        return;
+    }
+
+    Cmd_ArgvBuffer(2, name, sizeof(name));
+    COM_DefaultExtension(name, ".wav", sizeof(name));
+    S_StartLocalSoundChannel(name, channel);
+}
+
 static int precache_spawncount;
 
 /*
@@ -2699,6 +2716,7 @@ static const cmdreg_t c_client[] = {
     { "userinfo", CL_Userinfo_f },
     { "snd_restart", CL_RestartSound_f },
     { "play", CL_PlaySound_f, CL_PlaySound_c },
+    { "playchannel", CL_PlayChannel_f, CL_PlaySound_c },
     { "disconnect", CL_Disconnect_f },
     { "connect", CL_Connect_f, CL_Connect_c },
     { "followip", CL_FollowIP_f },
@@ -2764,6 +2782,7 @@ static void CL_InitLocal(void)
     //
     // register our variables
     //
+    Cvar_Get("cl_playchannels", STRINGIFY(MAX_LOCAL_SOUND_CHANNELS), CVAR_ROM);
     cl_gun = Cvar_Get("cl_gun", "1", 0);
     cl_gun->changed = cl_gun_changed;
     cl_gunalpha = Cvar_Get("cl_gunalpha", "1", 0);

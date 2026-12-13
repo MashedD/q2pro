@@ -6,6 +6,11 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `playchannel <1-16> <sound>` lets a key restart a local voice timer
+  independently of other timers and game sounds.
+
 ## [1.10.3] - 2026-12-08
 
 ### Fixed

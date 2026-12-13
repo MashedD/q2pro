@@ -520,6 +520,15 @@ streams, which other clients replay: they would stop on them with ‘bad type’
 Sound Subsystem
 ~~~~~~~~~~~~~~~
 
+playchannel <channel> <sound>::
+    Play a local sound on channel 1 through 16. For example,
+    `playchannel 1 timers/quad60` restarts the sound on channel 1.
+    Other channels and ordinary `play` sounds continue independently.
+    The .wav extension is optional.
+
+cl_playchannels::
+    Read-only number of local channels supported by `playchannel` (16).
+
 s_enable::
     Specifies which sound engine to use. Default value is 1.
       - 0 — sound is disabled
