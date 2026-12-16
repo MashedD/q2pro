@@ -11,6 +11,11 @@ All notable changes to this fork are documented here. The format follows
 - `playchannel <1-16> <sound>` lets a key restart a local voice timer
   independently of other timers and game sounds.
 
+### Fixed
+
+- Linux and Windows release builds support Variable Hz in the client and
+  server. Game modules that support variable server FPS can use `sv_fps`.
+
 ## [1.10.3] - 2026-12-08
 
 ### Fixed
