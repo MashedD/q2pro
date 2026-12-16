@@ -72,6 +72,11 @@ Review and configure options:
 Q2PRO specific options are listed in `Project options` section. They are
 defined in `meson_options.txt` file.
 
+Release packages for Linux and Windows enable `-Dvariable-fps=true` in
+both the client and server. Pass this option when building locally for
+Variable Hz support. Servers still default to 10 Hz. Set `sv_fps` before
+starting the server with a game module that supports variable server FPS.
+
 Vulkan ray-query support is detected automatically when Vulkan headers expose
 the required extensions. It can be required or disabled explicitly with
 `-Dvulkan-raytracing=enabled` or `-Dvulkan-raytracing=disabled`. Enabling the
