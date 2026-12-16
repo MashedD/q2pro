@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.4] - 2026-12-16
+
 ### Added
 
 - `playchannel <1-16> <sound>` lets a key restart a local voice timer
@@ -528,7 +530,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.3...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.4...HEAD
+[1.10.4]: https://github.com/MashedD/q2pro/compare/v1.10.3...v1.10.4
 [1.10.3]: https://github.com/MashedD/q2pro/compare/v1.10.2...v1.10.3
 [1.10.2]: https://github.com/MashedD/q2pro/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/MashedD/q2pro/compare/v1.10.0...v1.10.1
