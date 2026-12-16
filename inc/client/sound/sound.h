@@ -27,6 +27,8 @@ void S_Shutdown(void);
 void S_StartSound(const vec3_t origin, int entnum, int entchannel,
                   qhandle_t sfx, float fvol, float attenuation, float timeofs);
 void S_ParseStartSound(void);
+#define MAX_LOCAL_SOUND_CHANNELS 16
+void S_StartLocalSoundChannel(const char *sound, int channel);
 void S_StartLocalSound(const char *s);
 void S_StartLocalSoundOnce(const char *s);
 

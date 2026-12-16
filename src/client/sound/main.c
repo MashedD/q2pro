@@ -538,7 +538,9 @@ channel_t *S_PickChannel(int entnum, int entchannel)
     for (ch_idx = 0; ch_idx < s_numchannels; ch_idx++) {
         ch = &s_channels[ch_idx];
         // channel 0 never overrides unless out of channels
-        if (ch->entnum == entnum && ch->entchannel == entchannel && entchannel != 0) {
+        // Negative channels belong to the local client across POV changes.
+        if (entchannel != 0 && ch->entchannel == entchannel &&
+            (entchannel < 0 || ch->entnum == entnum)) {
             if (entchannel > 255 && ch->sfx)
                 return NULL;    // channels >255 only allow single sfx on that channel
             // always override sound from same entity
@@ -688,6 +690,15 @@ void S_StartSound(const vec3_t origin, int entnum, int entchannel, qhandle_t hSf
     if (!sc)
         return;     // couldn't load the sound's data
 
+    // A second local command can arrive before the first sound is mixed.
+    if (entchannel < 0) {
+        playsound_t *next;
+        LIST_FOR_EACH_SAFE(playsound_t, ps, next, &s_pendingplays, entry) {
+            if (ps->entchannel == entchannel)
+                S_FreePlaysound(ps);
+        }
+    }
+
     // make the playsound_t
     ps = S_AllocPlaysound();
     if (!ps)
@@ -739,9 +750,14 @@ S_StartLocalSound
 */
 void S_StartLocalSound(const char *sound)
 {
+    S_StartLocalSoundChannel(sound, 0);
+}
+
+void S_StartLocalSoundChannel(const char *sound, int channel)
+{
     if (s_started) {
         qhandle_t sfx = S_RegisterSound(sound);
-        S_StartSound(NULL, listener_entnum, 0, sfx, 1, ATTN_NONE, 0);
+        S_StartSound(NULL, listener_entnum, -channel, sfx, 1, ATTN_NONE, 0);
     }
 }
 
