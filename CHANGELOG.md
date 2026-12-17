@@ -6,6 +6,26 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.6] - 2026-12-17
+
+### Added
+
+- Graphics menus (Video, Ray Tracing, Railgun Trail, Effects, Weather,
+  Crosshair and Screen Setup) can show the game through their background
+  so changes are visible at once: set "menu opacity" in Screen Setup
+  (`ui_live_opacity`) below full. The default keeps them opaque. Menu files
+  mark such menus with `style --live`.
+- `m_accel_speed` makes mouse acceleration independent of frame rate. When
+  it is above 0, `m_accel` is the strength and movement slower than
+  `m_accel_speed` degrees per second turns less, faster movement turns
+  more. Both are in Input Setup. The classic `m_accel` is unchanged.
+- The server browser can leave out servers above a ping limit
+  (`ui_maxping`) or running chosen mods (`ui_hide_mods`), set in the new
+  Server Browser Options menu under Multiplayer.
+- Video Setup offers a "sharp" texture filter (pixelated up close, smooth
+  in the distance), and Effects Setup a weapon opacity slider
+  (`cl_gunalpha`).
+
 ## [1.10.5] - 2026-12-17
 
 ### Added
@@ -557,7 +577,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.5...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.6...HEAD
+[1.10.6]: https://github.com/MashedD/q2pro/compare/v1.10.5...v1.10.6
 [1.10.5]: https://github.com/MashedD/q2pro/compare/v1.10.4...v1.10.5
 [1.10.4]: https://github.com/MashedD/q2pro/compare/v1.10.3...v1.10.4
 [1.10.3]: https://github.com/MashedD/q2pro/compare/v1.10.2...v1.10.3
