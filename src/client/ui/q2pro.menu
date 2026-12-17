@@ -645,6 +645,8 @@ begin input
         "movement feel" cl_movement_feel_mode Q2PRO 0 R1Q2 1
     pairs --status "How the view smooths stairs: Q2PRO, or one of the three R1Q2 modes. Visual only" \
         "step smoothing" cl_step_smoothing_mode Q2PRO q2pro R1Q2-1 r1q2-1 R1Q2-2 r1q2-2 R1Q2-3 r1q2-3
+    pairs --status "Longest view move per server frame that is still smoothed. The default is 256; raise it if fast movement stutters" \
+        "teleport distance" cl_lerp_teleport_dist 256 256 512 512 1024 1024 4096 4096
 end
 
 begin keys
