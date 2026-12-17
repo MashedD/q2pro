@@ -275,6 +275,9 @@ BAR GRAPHS
 ===============================================================================
 */
 
+#define GRAPH_SAMPLES   4096
+#define GRAPH_MASK      (GRAPH_SAMPLES - 1)
+
 /*
 ==============
 SCR_AddNetgraph
@@ -285,14 +288,16 @@ A new packet was just parsed
 void SCR_AddNetgraph(void)
 {
     int         i, color;
-    unsigned    ping;
+    unsigned    ping, dropped;
 
     // if using the debuggraph for something else, don't
     // add the net lines
     if (scr_debuggraph->integer || scr_timegraph->integer)
         return;
 
-    for (i = 0; i < cls.netchan.dropped; i++)
+    // older samples would be overwritten anyway
+    dropped = min(cls.netchan.dropped, GRAPH_SAMPLES);
+    for (i = 0; i < dropped; i++)
         SCR_DebugGraph(30, 0x40);
 
     for (i = 0; i < cl.suppress_count; i++)
@@ -320,9 +325,6 @@ void SCR_AddNetgraph(void)
 
     SCR_DebugGraph(min(ping, 30), color);
 }
-
-#define GRAPH_SAMPLES   4096
-#define GRAPH_MASK      (GRAPH_SAMPLES - 1)
 
 static struct {
     float       values[GRAPH_SAMPLES];
@@ -623,7 +625,7 @@ void SCR_LagSample(void)
 {
     int i = cls.netchan.incoming_acknowledged & CMD_MASK;
     client_history_t *h = &cl.history[i];
-    unsigned ping;
+    unsigned ping, dropped;
 
     h->rcvd = cls.realtime;
     if (!h->cmdNumber || h->rcvd < h->sent) {
@@ -631,7 +633,10 @@ void SCR_LagSample(void)
     }
 
     ping = h->rcvd - h->sent;
-    for (i = 0; i < cls.netchan.dropped; i++) {
+
+    // older samples would be overwritten anyway
+    dropped = min(cls.netchan.dropped, LAG_WIDTH);
+    for (i = 0; i < dropped; i++) {
         lag.samples[lag.head % LAG_WIDTH] = ping | LAG_CRIT_BIT;
         lag.head++;
     }
