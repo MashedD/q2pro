@@ -2018,6 +2018,13 @@ ui_pingrate::
     second. Default value is 0, which estimates the default pinging rate based
     on ‘rate’ client variable.
 
+ui_live_opacity::
+    Opacity of the background of menus whose changes are visible in the game,
+    such as Video, Effects, Screen and Crosshair Setup (marked with ‘style
+    --live’ in the menu file). Below 1, the game keeps drawing behind these
+    menus while connected, so changed settings can be seen at once. Outside
+    a game they look as before. Default value is 1 (opaque, as before).
+
 ui_hide_bots::
     Hides the `WallFly[BZZZ]` and `q2stats[BZZZ]` bots from server browser player
     lists and player counts. Default value is 0 (shown).

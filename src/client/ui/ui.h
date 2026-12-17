@@ -100,6 +100,7 @@ typedef struct menuFrameWork_s {
     bool compact;
     bool transparent;
     bool keywait;
+    bool live;      // changes show in the game, see ui_live_opacity
 
     qhandle_t image;
     color_t color;
@@ -327,6 +328,10 @@ extern list_t       ui_menus;
 
 extern cvar_t       *ui_debug;
 extern cvar_t       *ui_cvar_names;
+extern cvar_t       *ui_live_opacity;
+
+#define UI_IsLiveMenu(menu) \
+    ((menu)->live && ui_live_opacity->value < 1)
 
 void        UI_PushMenu(menuFrameWork_t *menu);
 void        UI_ForceMenuOff(void);

@@ -26,6 +26,7 @@ LIST_DECL(ui_menus);
 
 cvar_t    *ui_debug;
 cvar_t    *ui_cvar_names;
+cvar_t    *ui_live_opacity;
 static cvar_t    *ui_open;
 static cvar_t    *ui_scale;
 
@@ -174,6 +175,11 @@ bool UI_IsTransparent(void)
     }
 
     if (!uis.activeMenu) {
+        return true;
+    }
+
+    // the game shows through a live menu drawn with reduced opacity
+    if (UI_IsLiveMenu(uis.activeMenu)) {
         return true;
     }
 
@@ -621,6 +627,7 @@ void UI_Init(void)
     ui_open = Cvar_Get("ui_open", "0", 0);
     // menus are parsed when the UI starts, so a change reloads them
     ui_cvar_names = Cvar_Get("ui_cvar_names", "0", CVAR_ARCHIVE | CVAR_FILES);
+    ui_live_opacity = Cvar_Get("ui_live_opacity", "1", CVAR_ARCHIVE);
 
     UI_ModeChanged();
 
