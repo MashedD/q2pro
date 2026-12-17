@@ -268,6 +268,8 @@ begin sound
         "sound latency" s_mixahead 0.05 0.2
     range --status "Volume of all game sounds" \
         "sound volume" s_volume 0 1
+    values --status "When to keep sound on: always, while the window is visible, or only while it has focus" \
+        "play sound" s_auto_focus "always" "when visible" "when focused"
     range --status "Music volume, relative to the sound volume" \
         "music volume" ogg_volume 0 1
     toggle --status "Play background music from the music directory" \
