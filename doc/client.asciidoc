@@ -1873,7 +1873,20 @@ m_autosens::
 
 m_accel::
     Specifies mouse acceleration factor. Default value is 0 (acceleration
-    disabled).
+    disabled). When ‘m_accel_speed’ is 0, the extra sensitivity grows with
+    the distance the mouse moved in one frame, so the same hand movement
+    accelerates differently at different frame rates. When ‘m_accel_speed’
+    is above 0, this is the strength of speed based acceleration, from 0
+    (none) to 1.
+
+m_accel_speed::
+    Enables speed based mouse acceleration, independent of frame rate, when
+    above 0. The value is the turning speed in degrees per second (at the
+    base sensitivity and FOV) that stays unchanged. Slower movement turns
+    less and faster movement turns more, by the factor (speed /
+    m_accel_speed) ^ m_accel, limited to 0.25–4. Speed is measured over the
+    last few dozen milliseconds. Ignored when ‘m_r1q2_mouse’ is enabled.
+    Default value is 0 (classic ‘m_accel’ behavior).
 
 m_filter::
     When enabled, mouse movement is averaged between current and previous
