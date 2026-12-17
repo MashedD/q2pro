@@ -587,15 +587,23 @@ static const byte scantokey[2][96] = {
     }
 };
 
+static int key_from_lparam(LPARAM lParam)
+{
+    int scancode = (lParam >> 16) & 255;
+    int extended = (lParam >> 24) & 1;
+
+    if (scancode >= q_countof(scantokey[0]))
+        return 0;
+
+    return scantokey[extended][scancode];
+}
+
 // Map from windows to quake keynums
 static void legacy_key_event(WPARAM wParam, LPARAM lParam, bool down)
 {
     int scancode = (lParam >> 16) & 255;
     int extended = (lParam >> 24) & 1;
-    int result = 0;
-
-    if (scancode < 96)
-        result = scantokey[extended][scancode];
+    int result = key_from_lparam(lParam);
 
     if (!result) {
         Com_DPrintf("%s: unknown %sscancode %d\n",
@@ -604,6 +612,45 @@ static void legacy_key_event(WPARAM wParam, LPARAM lParam, bool down)
     }
 
     Key_Event2(result, down, win.lastMsgTime);
+}
+
+static bool should_translate_message(const MSG *msg)
+{
+    int key;
+
+    if (msg->hwnd != win.wnd)
+        return true;
+
+    if (msg->message != WM_KEYDOWN && msg->message != WM_SYSKEYDOWN)
+        return true;
+
+    // characters are only needed by console, chat and menu fields; in
+    // particular, the key that opens one of them must not type into it
+    if (!(Key_GetDest() & (KEY_CONSOLE | KEY_MESSAGE | KEY_MENU)))
+        return false;
+
+    // a key being captured for a binding is not text
+    if (Key_IsWaitingForKey())
+        return false;
+
+    // console key is consumed by Key_Event(); on layouts where it is a dead
+    // key, translating it would also alter the next character typed
+    key = key_from_lparam(msg->lParam);
+    if (!Key_IsDown(K_SHIFT) && (key == '`' || key == '~'))
+        return false;
+
+    return true;
+}
+
+static void char_event(WPARAM wParam, LPARAM lParam)
+{
+    unsigned repeat = LOWORD(lParam);
+
+    if (!repeat)
+        repeat = 1;
+
+    while (repeat--)
+        Key_CharEvent((int)wParam);
 }
 
 static void mouse_wheel_event(int delta)
@@ -861,8 +908,19 @@ static LRESULT WINAPI Win_MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
         legacy_key_event(wParam, lParam, false);
         return FALSE;
 
-    case WM_SYSCHAR:
     case WM_CHAR:
+        char_event(wParam, lParam);
+        return FALSE;
+
+    case WM_SYSCHAR:
+        // AltGr is reported as left Ctrl plus right Alt; accept characters
+        // typed with it, but keep plain Alt shortcuts from typing
+        if (Key_IsDown(K_LCTRL) && Key_IsDown(K_RALT))
+            char_event(wParam, lParam);
+        return FALSE;
+
+    case WM_DEADCHAR:
+    case WM_SYSDEADCHAR:
         return FALSE;
 
     case WM_ERASEBKGND:
@@ -897,7 +955,8 @@ void Win_PumpEvents(void)
             Com_Quit(NULL, ERR_DISCONNECT);
             break;
         }
-        TranslateMessage(&msg);
+        if (should_translate_message(&msg))
+            TranslateMessage(&msg);
         DispatchMessage(&msg);
     }
 
