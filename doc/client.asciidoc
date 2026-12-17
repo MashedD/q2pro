@@ -1849,6 +1849,15 @@ cl_step_smoothing_mode::
       - r1q2-2 — use R1Q2 smoothsteps mode 2
       - r1q2-3 — use R1Q2 smoothsteps mode 3
 
+cl_lerp_teleport_dist::
+    Specifies how far, in world units along any axis, the player view may move
+    between two server frames before it is treated as a teleport and shown
+    without interpolation. Raising it keeps very fast movement smooth when
+    watching demos, chasing other players or playing on low tickrate servers,
+    where 256 units per frame is about 2560 units per second at 10 Hz. Real
+    teleports are still detected by the teleport event and flag. Range is 64
+    to 4096. Default value is 256.
+
 m_r1q2_mouse::
     Enables R1Q2-style mouse movement logic. Mouse deltas are scaled only by
     ‘sensitivity’ after optional ‘m_filter’ smoothing, bypassing Q2PRO mouse
