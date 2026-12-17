@@ -143,7 +143,7 @@ static bool DS_CreateBuffers(void)
 // create the secondary buffer we'll actually work with
     memset(&dsbuf, 0, sizeof(dsbuf));
     dsbuf.dwSize = sizeof(DSBUFFERDESC);
-    dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_LOCHARDWARE;
+    dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_GLOBALFOCUS | DSBCAPS_LOCHARDWARE;
     dsbuf.dwBufferBytes = SECONDARY_BUFFER_SIZE;
     dsbuf.lpwfxFormat = &format;
 
@@ -152,7 +152,7 @@ static bool DS_CreateBuffers(void)
 
     Com_DPrintf("...creating secondary buffer: ");
     if (DS_OK != IDirectSound_CreateSoundBuffer(pDS, &dsbuf, &pDSBuf, NULL)) {
-        dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_LOCSOFTWARE;
+        dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_GLOBALFOCUS | DSBCAPS_LOCSOFTWARE;
         if (DS_OK != IDirectSound_CreateSoundBuffer(pDS, &dsbuf, &pDSBuf, NULL)) {
             Com_DPrintf("failed\n");
             return false;
