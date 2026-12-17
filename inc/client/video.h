@@ -31,6 +31,10 @@ typedef struct {
     void (*fatal_shutdown)(void);
     void (*pump_events)(void);
 
+    // backend delivers layout-aware characters through Key_CharEvent(),
+    // so Key_Event() must not synthesize them from US keyboard layout
+    bool native_text_input;
+
     char *(*get_mode_list)(void);
     int (*get_dpi_scale)(void);
     void (*set_mode)(void);
