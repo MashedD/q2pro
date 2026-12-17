@@ -6,6 +6,33 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.5] - 2026-12-17
+
+### Added
+
+- `cl_lerp_teleport_dist` sets how far the player view may move between
+  two server frames before it is treated as a teleport and not smoothed.
+  The default of 256 keeps the old behaviour. Raise it if very fast
+  players, demos or chasecam stutter on 10 Hz servers. It is in Input
+  Setup as "teleport distance".
+- Sound Setup has "play sound" (`s_auto_focus`): always, while the window
+  is visible, or only while it has focus.
+- On Windows, text typed into the console, chat and menu fields follows
+  the active keyboard layout, including AltGr characters, so QWERTZ and
+  AZERTY users get the characters printed on their keys. Key bindings
+  still use physical keys.
+
+### Fixed
+
+- The client drops the connection when a compressed packet unpacks to
+  fewer bytes than it declares, instead of reading leftover memory as
+  server commands.
+- A large jump in the packet sequence no longer freezes the client while
+  the net graph or lagometer records the lost packets.
+- With the DirectSound backend on Windows, the game is no longer muted
+  when the window loses focus while `s_auto_focus` says sound should
+  play.
+
 ## [1.10.4] - 2026-12-16
 
 ### Added
@@ -530,7 +557,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.4...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.10.5...HEAD
+[1.10.5]: https://github.com/MashedD/q2pro/compare/v1.10.4...v1.10.5
 [1.10.4]: https://github.com/MashedD/q2pro/compare/v1.10.3...v1.10.4
 [1.10.3]: https://github.com/MashedD/q2pro/compare/v1.10.2...v1.10.3
 [1.10.2]: https://github.com/MashedD/q2pro/compare/v1.10.1...v1.10.2
