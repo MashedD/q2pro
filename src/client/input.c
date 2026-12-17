@@ -32,6 +32,7 @@ static cvar_t    *cl_batchcmds;
 
 static cvar_t    *m_filter;
 static cvar_t    *m_accel;
+static cvar_t    *m_accel_speed;
 static cvar_t    *m_autosens;
 static cvar_t    *m_r1q2_mouse;
 
@@ -440,12 +441,52 @@ static float CL_KeyState(const kbutton_t *key)
 static float autosens_x;
 static float autosens_y;
 
+// decaying sums of mouse counts and milliseconds, used to measure turning
+// speed independently of frame rate
+static float accel_counts;
+static float accel_msec;
+
+#define ACCEL_TIME_CONSTANT 10.0f   // msec
+#define ACCEL_MIN_SCALE     0.25f
+#define ACCEL_MAX_SCALE     4.0f
+
+/*
+================
+CL_MouseAccelScale
+
+Speed based acceleration: the factor is 1 at m_accel_speed degrees per second,
+lower for slower and higher for faster movement, with m_accel as exponent.
+================
+*/
+static float CL_MouseAccelScale(float counts, int msec)
+{
+    float decay, degrees, scale;
+
+    decay = expf(-max(msec, 0) / ACCEL_TIME_CONSTANT);
+    accel_counts = accel_counts * decay + counts;
+    accel_msec = accel_msec * decay + max(msec, 0);
+
+    if (accel_msec < 1.0f || !m_accel->value) {
+        return 1.0f;
+    }
+
+    // degrees per second at the base sensitivity
+    degrees = accel_counts / accel_msec * 1000.0f *
+              sensitivity->value * fabsf(m_yaw->value);
+    if (degrees <= 0) {
+        return ACCEL_MIN_SCALE;
+    }
+
+    scale = powf(degrees / m_accel_speed->value, m_accel->value);
+    return Q_clipf(scale, ACCEL_MIN_SCALE, ACCEL_MAX_SCALE);
+}
+
 /*
 ================
 CL_MouseMove
 ================
 */
-static void CL_MouseMove(void)
+static void CL_MouseMove(int msec)
 {
     int dx, dy;
     float mx, my;
@@ -472,7 +513,13 @@ static void CL_MouseMove(void)
     input.old_dx = dx;
     input.old_dy = dy;
 
+    Cvar_ClampValue(m_accel, 0, 1);
+    Cvar_ClampValue(m_accel_speed, 0, 10000);
+
     if (!mx && !my) {
+        // let the speed estimate decay while the mouse is still
+        if (m_accel_speed->value > 0)
+            CL_MouseAccelScale(0, msec);
         return;
     }
 
@@ -494,10 +541,11 @@ static void CL_MouseMove(void)
         return;
     }
 
-    Cvar_ClampValue(m_accel, 0, 1);
-
     speed = sqrtf(mx * mx + my * my);
-    speed = sensitivity->value + speed * m_accel->value;
+    if (m_accel_speed->value > 0)
+        speed = sensitivity->value * CL_MouseAccelScale(speed, msec);
+    else
+        speed = sensitivity->value + speed * m_accel->value;
 
     mx *= speed;
     my *= speed;
@@ -633,7 +681,7 @@ void CL_UpdateCmd(int msec)
     CL_BaseMove(cl.localmove);
 
     // allow mice to add to the move
-    CL_MouseMove();
+    CL_MouseMove(msec);
 
     // add accumulated mouse forward/side movement
     cl.localmove[0] += cl.mousemove[0];
@@ -739,6 +787,7 @@ void CL_RegisterInput(void)
     m_side = Cvar_Get("m_side", "1", 0);
     m_filter = Cvar_Get("m_filter", "0", 0);
     m_accel = Cvar_Get("m_accel", "0", 0);
+    m_accel_speed = Cvar_Get("m_accel_speed", "0", 0);
     m_autosens = Cvar_Get("m_autosens", "0", 0);
     m_r1q2_mouse = Cvar_Get("m_r1q2_mouse", "0", CVAR_ARCHIVE);
     m_autosens->changed = m_autosens_changed;

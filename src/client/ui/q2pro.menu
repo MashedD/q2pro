@@ -637,6 +637,10 @@ begin input
         "auto sens" m_autosens
     toggle --status "Smooth mouse movement by averaging it over two frames" \
         "mouse filter" m_filter
+    range --status "Mouse acceleration strength. 0 is off. Ignored with R1Q2 mouse" \
+        "mouse accel" m_accel 0 1 0.05
+    field --status "Turning speed in degrees per second that acceleration leaves unchanged. 0 uses the classic frame-based acceleration" \
+        --numeric --width 8 "accel speed" m_accel_speed
     toggle --status "R1Q2 mouse handling: no acceleration and no automatic sensitivity scaling" \
         "R1Q2 mouse" m_r1q2_mouse
     toggle --status "Look up and down with the mouse at all times" \
