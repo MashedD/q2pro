@@ -2290,7 +2290,22 @@ void Menu_Draw(menuFrameWork_t *menu)
 //
 // draw background
 //
-    if (menu->image) {
+    if (UI_IsLiveMenu(menu)) {
+        float alpha = Cvar_ClampValue(ui_live_opacity, 0, 1);
+
+        if (menu->image) {
+            R_SetAlpha(alpha);
+            R_DrawKeepAspectPic(0, menu->y1, uis.width,
+                                menu->y2 - menu->y1, menu->image);
+            R_ClearColor();
+        } else {
+            color_t color = menu->color;
+
+            color.u8[3] *= alpha;
+            R_DrawFill32(0, menu->y1, uis.width,
+                         menu->y2 - menu->y1, color.u32);
+        }
+    } else if (menu->image) {
         R_DrawKeepAspectPic(0, menu->y1, uis.width,
                             menu->y2 - menu->y1, menu->image);
     } else {

@@ -635,6 +635,7 @@ static void Parse_Style(menuFrameWork_t *menu)
         { "C", "no-compact" },
         { "t", "transparent" },
         { "T", "no-transparent" },
+        { "l", "live" },
         { NULL }
     };
     int c;
@@ -652,6 +653,9 @@ static void Parse_Style(menuFrameWork_t *menu)
             break;
         case 'T':
             menu->transparent = false;
+            break;
+        case 'l':
+            menu->live = true;
             break;
         default:
             return;
