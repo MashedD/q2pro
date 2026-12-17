@@ -550,6 +550,17 @@ begin multiplayer
     action "browse address book" pushmenu servers "favorites://" "file:///servers.lst" "broadcast://"
     action "browse demos" pushmenu demos
     action "start server" pushmenu startserver
+    action "browser options" pushmenu browseroptions
+end
+
+begin browseroptions
+    title "Server Browser Options"
+    pairs --status "Leave out servers that answer slower than this" \
+        "max ping" ui_maxping off 0 50 50 100 100 150 150 200 200 300 300
+    field --width 24 --status "Mods to leave out, separated by spaces, as shown in the Mod column, e.g. lithium jump" \
+        "hide mods" ui_hide_mods
+    toggle --status "Hide the WallFly and q2stats bots from player lists and counts" \
+        "hide stats bots" ui_hide_bots
 end
 
 begin singleplayer

@@ -85,6 +85,8 @@ static cvar_t   *ui_sortservers;
 static cvar_t   *ui_colorservers;
 static cvar_t   *ui_pingrate;
 static cvar_t   *ui_hide_bots;
+static cvar_t   *ui_maxping;
+static cvar_t   *ui_hide_mods;
 
 // Stats and bridge bots that sit on servers and do not play.
 static const char *const hidden_bots[] = {
@@ -102,6 +104,50 @@ static bool IsHiddenBot(const char *name)
             return true;
 
     return false;
+}
+
+// Servers that reply with a ping above ui_maxping, or run a mod listed in
+// ui_hide_mods, are dropped from the list.
+static bool IsFilteredServer(const char *mod, unsigned ping)
+{
+    const char *list, *tok;
+    int maxping = Cvar_ClampInteger(ui_maxping, 0, 999);
+
+    if (maxping && ping > maxping)
+        return true;
+
+    list = ui_hide_mods->string;
+    while (1) {
+        tok = COM_Parse(&list);
+        if (!*tok)
+            break;
+        if (!Q_stricmp(tok, mod))
+            return true;
+    }
+
+    return false;
+}
+
+static void RemoveSlot(int index)
+{
+    int i;
+
+    for (i = index; i < m_servers.list.numItems - 1; i++)
+        m_servers.list.items[i] = m_servers.list.items[i + 1];
+    m_servers.list.items[i] = NULL;
+    m_servers.list.numItems--;
+
+    // keep pinging the slot that now sits at the removed position
+    if (m_servers.pingindex > index)
+        m_servers.pingindex--;
+
+    if (m_servers.list.curvalue > index)
+        m_servers.list.curvalue--;
+    else if (m_servers.list.curvalue == index)
+        m_servers.list.curvalue = -1;
+
+    m_servers.list.prestep = Q_clip(m_servers.list.prestep, 0,
+                                    max(m_servers.list.numItems - 1, 0));
 }
 
 static void UpdateSelection(void)
@@ -288,6 +334,15 @@ void UI_StatusEvent(const serverStatus_t *status)
     ping = com_eventTime - timestamp;
     if (ping > 999)
         ping = 999;
+
+    if (IsFilteredServer(mod, ping)) {
+        // the slot was freed above, or is a new one that was never filled
+        Z_Free(hostname);
+        RemoveSlot(slotIndex);
+        UpdateStatus();
+        UpdateSelection();
+        return;
+    }
 
     for (i = 0; i < status->numPlayers; i++)
         if (!IsHiddenBot(status->players[i].name))
@@ -1109,6 +1164,8 @@ void M_Menu_Servers(void)
     ui_colorservers->changed = ui_colorservers_changed;
     ui_pingrate = Cvar_Get("ui_pingrate", "0", 0);
     ui_hide_bots = Cvar_Get("ui_hide_bots", "0", CVAR_ARCHIVE);
+    ui_maxping = Cvar_Get("ui_maxping", "0", CVAR_ARCHIVE);
+    ui_hide_mods = Cvar_Get("ui_hide_mods", "", CVAR_ARCHIVE);
 
     m_servers.menu.name     = "servers";
     m_servers.menu.title    = "Server Browser";

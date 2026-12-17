@@ -2042,6 +2042,16 @@ ui_hide_bots::
     Hides the `WallFly[BZZZ]` and `q2stats[BZZZ]` bots from server browser player
     lists and player counts. Default value is 0 (shown).
 
+ui_maxping::
+    Drops servers whose reply took longer than this many milliseconds from
+    the server browser list. Default value is 0 (no limit). A server that
+    answered slowly once is not pinged again until the list is refreshed.
+
+ui_hide_mods::
+    Space separated list of mods (the ‘game’ server info key, as shown in the
+    Mod column) to drop from the server browser list, case insensitive. For
+    example "lithium jump". Default value is empty.
+
 com_time_format::
     Time format used by ‘com_time’ macro. Default value is "%H.%M" on Win32 and
     "%H:%M" on UNIX. See strftime(3) for syntax description.
