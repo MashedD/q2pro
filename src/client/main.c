@@ -27,6 +27,7 @@ cvar_t  *cl_timeout;
 cvar_t  *cl_predict;
 cvar_t  *cl_movement_feel_mode;
 cvar_t  *cl_step_smoothing_mode;
+cvar_t  *cl_lerp_teleport_dist;
 cvar_t  *cl_gun;
 cvar_t  *cl_gunalpha;
 cvar_t  *cl_gunfov;
@@ -2703,6 +2704,11 @@ static void cl_chat_sound_changed(cvar_t *self)
         self->integer = 1;
 }
 
+static void cl_lerp_teleport_dist_changed(cvar_t *self)
+{
+    Cvar_ClampInteger(self, 64, 4096);
+}
+
 void cl_timeout_changed(cvar_t *self)
 {
     self->integer = 1000 * Cvar_ClampValue(self, 0, 24 * 24 * 60 * 60);
@@ -2800,6 +2806,9 @@ static void CL_InitLocal(void)
     cl_movement_feel_mode->changed = cl_prediction_feel_changed;
     cl_step_smoothing_mode = Cvar_Get("cl_step_smoothing_mode", "q2pro", CVAR_ARCHIVE);
     cl_step_smoothing_mode->changed = cl_prediction_feel_changed;
+    cl_lerp_teleport_dist = Cvar_Get("cl_lerp_teleport_dist", "256", 0);
+    cl_lerp_teleport_dist->changed = cl_lerp_teleport_dist_changed;
+    cl_lerp_teleport_dist_changed(cl_lerp_teleport_dist);
     cl_kickangles = Cvar_Get("cl_kickangles", "1", CVAR_CHEAT);
     cl_warn_on_fps_rounding = Cvar_Get("cl_warn_on_fps_rounding", "1", 0);
     cl_maxfps = Cvar_Get("cl_maxfps", "62", 0);

@@ -328,7 +328,7 @@ check_player_lerp(server_frame_t *oldframe, server_frame_t *frame, int framediv)
 {
     player_state_t *ps, *ops;
     const centity_t *ent;
-    int oldnum;
+    int oldnum, maxdist;
 
     // find states to interpolate between
     ps = &frame->ps;
@@ -343,9 +343,10 @@ check_player_lerp(server_frame_t *oldframe, server_frame_t *frame, int framediv)
         goto dup;
 
     // no lerping if player entity was teleported (origin check)
-    if (abs(ops->pmove.origin[0] - ps->pmove.origin[0]) > 256 * 8 ||
-        abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256 * 8 ||
-        abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256 * 8) {
+    maxdist = cl_lerp_teleport_dist->integer * 8;
+    if (abs(ops->pmove.origin[0] - ps->pmove.origin[0]) > maxdist ||
+        abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > maxdist ||
+        abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > maxdist) {
         goto dup;
     }
 
