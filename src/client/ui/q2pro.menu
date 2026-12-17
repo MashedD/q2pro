@@ -91,12 +91,13 @@ begin video
         "hardware gamma" vid_hwgamma
     range --status "Lower quality reduces texture resolution to save video memory" \
         "texture quality" gl_picmip 3 0 -1
-    pairs --status "How textures are smoothed: nearest looks pixelated, trilinear is the smoothest" \
+    pairs --status "How textures are smoothed: nearest is pixelated, trilinear is the smoothest, sharp is pixelated up close and smooth far away" \
         "texture filter" gl_texturemode \
         nearest GL_NEAREST \
         linear GL_LINEAR \
         bilinear GL_LINEAR_MIPMAP_NEAREST \
-        trilinear GL_LINEAR_MIPMAP_LINEAR
+        trilinear GL_LINEAR_MIPMAP_LINEAR \
+        sharp MAG_NEAREST
     pairs --status "Keeps textures sharp on surfaces seen at a steep angle, such as floors" \
         "anisotropic filter" gl_anisotropy no 1 2x 2 4x 4 8x 8 16x 16
     range --status "Color strength of world textures. 0 makes them gray" \
@@ -327,6 +328,8 @@ begin effects
         "tint weapon skins" cl_weapontint
     toggle --status "Recolor the weapon you hold in first person. Shaders backend only" \
         "tint your weapon" cl_guntint
+    range --status "Opacity of the weapon you hold in first person" \
+        "weapon opacity" cl_gunalpha 0.1 1 0.1
     toggle --status "Recolor ammo skins. Shaders backend only" \
         "tint ammo skins" cl_ammotint
     toggle --status "Recolor player skins: male white, female green, other models amber. Shaders backend only" \
