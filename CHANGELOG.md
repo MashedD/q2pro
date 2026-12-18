@@ -6,6 +6,11 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The relief of material maps (`vk_rt_materials`) was inverted: bumps were
+  lit like dents.
+
 ## [1.10.6] - 2026-12-17
 
 ### Added

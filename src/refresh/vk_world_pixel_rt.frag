@@ -1505,8 +1505,11 @@ void main()
         vec3 tn = material_map.rgb * 2.0 - 1.0;
         vec3 dp2perp = cross(dp2, normal);
         vec3 dp1perp = cross(normal, dp1);
-        vec3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
-        vec3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+        // Both are scaled by the determinant, which is negative for a face
+        // seen from its front: without its sign bumps look like dents.
+        float side = dot(dp1, dp2perp) < 0.0 ? -1.0 : 1.0;
+        vec3 tangent = (dp2perp * duv1.x + dp1perp * duv2.x) * side;
+        vec3 bitangent = (dp2perp * duv1.y + dp1perp * duv2.y) * side;
         float frame_scale = inversesqrt(max(max(dot(tangent, tangent),
                                                 dot(bitangent, bitangent)),
                                             1e-20));
