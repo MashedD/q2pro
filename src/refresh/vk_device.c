@@ -907,19 +907,17 @@ bool vk_create_frame_resources(void)
                             sizeof(vk_alias_push_t)),
                     sizeof(vk_alias_shadow_push_t)),
     };
-    VkDescriptorSetLayout set_layouts[2] = { vk.texture_set_layout,
+    VkDescriptorSetLayout set_layouts[] = {
+        vk.texture_set_layout,
 #if USE_VULKAN_RAYTRACING
-                                             vk.rt_set_layout,
+        vk.raytracing_active ? vk.rt_set_layout :
 #endif
+        vk.texture_set_layout,
+        vk.texture_set_layout,      // material map of a model's skin
     };
     VkPipelineLayoutCreateInfo layout_info = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount =
-#if USE_VULKAN_RAYTRACING
-            vk.raytracing_active ? 2 : 1,
-#else
-            1,
-#endif
+        .setLayoutCount = q_countof(set_layouts),
         .pSetLayouts = set_layouts,
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &push_range,

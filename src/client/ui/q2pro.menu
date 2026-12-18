@@ -371,6 +371,8 @@ begin effects
         "color grade" vk_color_grade 0 1 0.1
     range --status "Weapons, players and items shine where nearby lights face them. Vulkan; lamps need ray tracing" \
         "model highlights" vk_model_specular 0 2 0.25
+    values --status "Relief, and roughness of highlights, from _pbr.png or _n.png maps of skins, or made from skins. Vulkan; reloads textures" \
+        "model materials" vk_model_materials off files "files or made"
     range --status "Shadows under ledges, in corners and where walls meet the floor, baked when the map loads" \
         "contact shadows" gl_contact_shadows 0 1 0.1
     pairs --status "Rays per pixel for ray traced contact shadows that are not baked: 4 is faster, 8 smoother" \

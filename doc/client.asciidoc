@@ -1035,9 +1035,19 @@ vk_model_specular::
     lights that give it the most and that the world does not hide:
     dynamic lights, such as muzzle flashes, rockets and explosions, and
     with ray-traced lighting also the map's lamps, glowing surfaces and
-    the flashlight. Skins have no gloss maps, so brighter parts of a skin
-    shine more. Shells, fullbright models and the view under IR goggles
+    the flashlight. Roughness and metal come from a material map with
+    ‘vk_model_materials’; without one, brighter parts of a skin shine more.
+    Shells, fullbright models and the view under IR goggles
     get none. Default value is 0 (disabled).
+
+vk_model_materials::
+    Uses material maps for models in the Vulkan renderer: weapons, players,
+    monsters and items get relief in their shading and, with
+    ‘vk_model_specular’, roughness and metal in their highlights. Works with
+    or without ray tracing. 1 uses the map files of a skin, `<skin>_pbr.png`
+    or `<skin>_n.png`, see “Material maps” below. 2 also makes a map from the skin
+    itself when there is no file. Shells and fullbright models have no
+    relief. Changing it reloads the textures. Default value is 0 (off).
 
 vk_perf_stats::
     1 prints a line per second with the present mode, frames in flight and
@@ -1245,7 +1255,9 @@ Material maps::
     `_n.png` holds the normal in RGB and a roughness shift in alpha, where 128
     keeps the value from ‘materials/rt_reflections.mat’, 0 is smoother and
     255 rougher. When both exist, the one in the current game directory wins
-    over `baseq2`, and within one directory `_pbr.png` wins.
+    over `baseq2`, and within one directory `_pbr.png` wins. Skins use the
+    same names, for example `models/monsters/tank/skin_pbr.png`, with
+    ‘vk_model_materials’.
 
 Liquids and atmosphere:
 

@@ -200,6 +200,7 @@ static void vk_draw_alias_pass(VkCommandBuffer cmd, VkPipeline pipeline,
                                const vk_model_t *model,
                                const vk_alias_batch_t *batch,
                                const vk_texture_t *texture,
+                               VkDescriptorSet material,
                                const vk_alias_push_t *push)
 {
     uint32_t first_index = batch ? batch->first_index : 0;
@@ -209,6 +210,7 @@ static void vk_draw_alias_pass(VkCommandBuffer cmd, VkPipeline pipeline,
     vk_bind_vertex_buffers(cmd, 0, 2, buffers, offsets);
     vk_bind_index_buffer(cmd, model->mesh.indices.buffer, 0, VK_INDEX_TYPE_UINT32);
     vk_bind_texture_descriptor(cmd, texture->descriptor_set);
+    vk_bind_material_descriptor(cmd, material);
     vk_push_constants(cmd, sizeof(*push), push);
     vk.CmdDrawIndexed(cmd, index_count, 1, first_index, 0, 0);
     c.trisDrawn += index_count / 3;
@@ -273,6 +275,7 @@ static void vk_draw_alias_cel_edges(VkCommandBuffer cmd,
     vk_bind_index_buffer(cmd, model->mesh.indices.buffer, 0,
                          VK_INDEX_TYPE_UINT32);
     vk_bind_texture_descriptor(cmd, vk.textures[1].descriptor_set);
+    vk_bind_material_descriptor(cmd, vk_material_descriptor(0));
     vk_push_constants(cmd, sizeof(push), &push);
     vk.CmdDrawIndexed(cmd, index_count, 1, first_index, 0, 0);
     vk_count_batch3d();
@@ -328,6 +331,7 @@ static void vk_draw_alias_outlines(VkCommandBuffer cmd,
     vk_bind_index_buffer(cmd, model->alias_line_indices.buffer, 0,
                          VK_INDEX_TYPE_UINT32);
     vk_bind_texture_descriptor(cmd, texture->descriptor_set);
+    vk_bind_material_descriptor(cmd, vk_material_descriptor(0));
     vk_push_constants(cmd, sizeof(outline), &outline);
     vk.CmdDrawIndexed(cmd, index_count, 1, first_index, 0, 0);
     vk_count_batch3d();
@@ -805,6 +809,7 @@ static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
         Vector4Clear(push.skin_tint);
     }
     vk_alias_specular(ent, fd, axis, &push);
+    VkDescriptorSet no_material = vk_material_descriptor(0);
 
     for (int i = 0; i < model->alias_batch_count; i++) {
         const vk_alias_batch_t *batch = &model->alias_batches[i];
@@ -817,6 +822,9 @@ static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
         const vk_texture_t *texture = vk_texture_for_index(skin->texnum, true);
         if (!texture)
             continue;
+
+        VkDescriptorSet material = ent->flags & (RF_SHELL_MASK | RF_FULLBRIGHT) ?
+            no_material : vk_material_descriptor(skin->texnum);
 
         // Shells glow from their front faces only, as in OpenGL, which culls
         // back faces. Without culling, their front and back faces were both
@@ -837,12 +845,12 @@ static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
             (ent->flags & (RF_FULLBRIGHT | RF_BLOOM_ONLY)) == 0 &&
             vk.alias_depth_pipeline) {
             vk_draw_alias_pass(cmd, vk.alias_depth_pipeline, buffers, offsets,
-                               model, batch, texture, &push);
+                               model, batch, texture, material, &push);
         }
 
         if (pipeline)
             vk_draw_alias_pass(cmd, pipeline, buffers, offsets, model, batch,
-                               texture, &push);
+                               texture, material, &push);
         if (skin->texnum2 && skin->texnum2 < MAX_RIMAGES &&
             vk.alias_glow_pipeline) {
             const vk_texture_t *glow = vk_texture_for_index(skin->texnum2, false);
@@ -863,7 +871,7 @@ static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
                 vk_draw_alias_pass(cmd, vk.drawing_bloom ?
                                    vk.alias_glow_bloom_pipeline :
                                    vk.alias_glow_pipeline, buffers, offsets,
-                                   model, batch, glow, &glow_push);
+                                   model, batch, glow, no_material, &glow_push);
             }
         }
         if (!vk.drawing_bloom)

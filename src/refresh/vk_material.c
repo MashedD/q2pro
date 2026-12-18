@@ -1,4 +1,5 @@
-// Material maps of wall textures (vk_rt_materials).
+// Material maps of wall textures (vk_rt_materials) and of model skins
+// (vk_model_materials).
 //
 // The shaders light the relief of a surface from its material map: the X and
 // Y of a tangent space normal in red and green, roughness in blue and how
@@ -262,6 +263,8 @@ static int material_mode(const image_t *image)
 {
     if (image->flags & IF_TURBULENT)
         return 0;
+    if (image->type == IT_SKIN)
+        return vk_model_materials ? vk_model_materials->integer : 0;
 #if USE_VULKAN_RAYTRACING
     if (image->type == IT_WALL && vk.raytracing_active)
         return vk_rt_materials ? vk_rt_materials->integer : 0;
@@ -274,7 +277,7 @@ vk_make_material_map
 
 Loads the material map of texture index, <name>_pbr.png or <name>_n.png, or
 makes one from its pixels, as they are loaded and before gamma, if
-vk_rt_materials is 2.
+vk_rt_materials (walls) or vk_model_materials (skins) is 2.
 */
 void vk_make_material_map(const image_t *image, unsigned index,
                           const byte *pic)

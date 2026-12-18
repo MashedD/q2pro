@@ -881,8 +881,8 @@ typedef struct {
     vk_texture_t beam_texture;
     vk_texture_t shockwave_texture;
     vk_texture_t material_default_texture;
-    // material map of each wall texture (vk_rt_materials), from its own
-    // file or made from it
+    // material map of each wall texture (vk_rt_materials) and skin
+    // (vk_model_materials), from its own file or made from it
     vk_texture_t materials[MAX_RIMAGES];
     vk_texture_t impact_texture;
     vk_mesh_t skybox;
@@ -931,6 +931,7 @@ typedef struct {
     bool timestamp_valid[VK_MAX_FRAMES_IN_FLIGHT];
     VkPipeline bound_pipeline;
     VkDescriptorSet bound_texture_descriptor;
+    VkDescriptorSet bound_material_descriptor;
     VkDescriptorSet bound_pixel_world_descriptors[5];
     VkBuffer bound_vertex_buffers[3];
     VkDeviceSize bound_vertex_offsets[3];
@@ -1016,6 +1017,7 @@ extern cvar_t *vk_rt_atmosphere;
 extern cvar_t *vk_rt_bounce;
 extern cvar_t *vk_rt_caustics;
 extern cvar_t *vk_rt_materials;
+extern cvar_t *vk_model_materials;
 extern cvar_t *vk_rt_debug;
 extern cvar_t *vk_rt_dust;
 extern cvar_t *vk_rt_dust_lighting;
@@ -1117,6 +1119,7 @@ void vk_bind_pipeline(VkCommandBuffer cmd, VkPipelineBindPoint bind_point,
 void vk_bind_pixel_world_descriptor(VkCommandBuffer cmd, uint32_t set_index,
                                     VkDescriptorSet set);
 void vk_bind_texture_descriptor(VkCommandBuffer cmd, VkDescriptorSet set);
+void vk_bind_material_descriptor(VkCommandBuffer cmd, VkDescriptorSet set);
 void vk_bind_vertex_buffers(VkCommandBuffer cmd, uint32_t first, uint32_t count,
                             const VkBuffer *buffers,
                             const VkDeviceSize *offsets);

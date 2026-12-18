@@ -100,6 +100,7 @@ cvar_t *vk_rt_liquids;
 cvar_t *vk_rt_bounce;
 cvar_t *vk_rt_caustics;
 cvar_t *vk_rt_materials;
+cvar_t *vk_model_materials;
 cvar_t *vk_rt_shadow_fringe;
 cvar_t *vk_rt_light_ripples;
 cvar_t *vk_rt_rail_impact;
@@ -982,6 +983,18 @@ void vk_bind_texture_descriptor(VkCommandBuffer cmd, VkDescriptorSet set)
     c.texSwitches++;
 }
 
+// The material map of a model's skin, in set 2: set 1 is for ray tracing.
+void vk_bind_material_descriptor(VkCommandBuffer cmd, VkDescriptorSet set)
+{
+    if (vk.bound_material_descriptor == set)
+        return;
+
+    vk.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                             vk.rect_pipeline_layout, 2, 1, &set, 0, NULL);
+    vk.bound_material_descriptor = set;
+    c.texSwitches++;
+}
+
 void vk_bind_pixel_world_descriptor(VkCommandBuffer cmd,
                                            uint32_t set_index,
                                            VkDescriptorSet set)
@@ -1009,6 +1022,7 @@ void vk_bind_pipeline(VkCommandBuffer cmd, VkPipelineBindPoint bind_point,
     if (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
         vk.bound_pipeline = pipeline;
         vk.bound_texture_descriptor = VK_NULL_HANDLE;
+        vk.bound_material_descriptor = VK_NULL_HANDLE;
         memset(vk.bound_pixel_world_descriptors, 0,
                sizeof(vk.bound_pixel_world_descriptors));
     }
@@ -1019,6 +1033,7 @@ void vk_reset_bind_cache(void)
 {
     vk.bound_pipeline = VK_NULL_HANDLE;
     vk.bound_texture_descriptor = VK_NULL_HANDLE;
+    vk.bound_material_descriptor = VK_NULL_HANDLE;
     memset(vk.bound_pixel_world_descriptors, 0,
            sizeof(vk.bound_pixel_world_descriptors));
     memset(vk.bound_vertex_buffers, 0, sizeof(vk.bound_vertex_buffers));
@@ -2613,6 +2628,8 @@ bool VKR_Init(bool total)
     vk_rt_liquids = Cvar_Get("vk_rt_liquids", "0.65", CVAR_ARCHIVE);
     vk_rt_bounce = Cvar_Get("vk_rt_bounce", "0.65", CVAR_ARCHIVE);
     vk_rt_caustics = Cvar_Get("vk_rt_caustics", "0.65", CVAR_ARCHIVE);
+    vk_model_materials = Cvar_Get("vk_model_materials", "0",
+                                  CVAR_ARCHIVE | CVAR_FILES);
     vk_rt_materials = Cvar_Get("vk_rt_materials", "0",
                                CVAR_ARCHIVE | CVAR_FILES);
     vk_rt_shadow_fringe = Cvar_Get("vk_rt_shadow_fringe", "0.6", CVAR_ARCHIVE);

@@ -11,6 +11,10 @@ All notable changes to this fork are documented here. The format follows
 - Material maps can hold roughness and metal for each pixel:
   `<texture>_pbr.png`, with the normal in red and green, roughness in blue
   and metal in alpha. The existing `_n.png` maps keep working.
+- `vk_model_materials` uses material maps on weapons, players, monsters and
+  items in the Vulkan renderer: 1 from files, 2 also makes them from skins
+  without one. It is off by default and in Effects Setup as "model
+  materials".
 
 ### Fixed
 
