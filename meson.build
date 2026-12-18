@@ -381,7 +381,7 @@ if vulkan.found()
                     'vk_world_pixel_glow.frag',
                     'vk_world_pixel_glow_alpha.frag',
                     'vk_world_glow.frag',
-                    'vk_alias.vert', 'vk_alias.frag', 'vk_alias_alpha.frag',
+                    'vk_alias.vert', 'vk_alias.frag',
                     'vk_alias_shadow.vert',
                     'vk_alias_shadow.frag']
     vk_shader_headers += custom_target(shader.underscorify() + '_spv_h',
@@ -391,6 +391,12 @@ if vulkan.found()
                 glslc, '@INPUT@', '@OUTPUT@'],
     )
   endforeach
+  vk_shader_headers += custom_target('vk_alias_alpha_frag_spv_h',
+    input: 'src/refresh/vk_alias.frag',
+    output: 'vk_alias_alpha_frag_spv.h',
+    command: [find_program('python3'), files('src/refresh/vk_shader.py'),
+              glslc, '@INPUT@', '@OUTPUT@', '-DALPHA_TEST=1'],
+  )
   # Variants of the snow cover's fragment shader: [output, defines, needs
   # ray tracing]. Ray queries need SPIR-V for Vulkan 1.2.
   foreach snow_shader : [

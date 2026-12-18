@@ -6,6 +6,30 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Material maps can hold roughness and metal for each pixel:
+  `<texture>_pbr.png`, with the normal in red and green, roughness in blue
+  and metal in alpha. The existing `_n.png` maps keep working.
+- `vk_model_materials` uses material maps on weapons, players, monsters and
+  items in the Vulkan renderer: 1 from files, 2 also makes them from skins
+  without one. It is off by default and in Effects Setup as "model
+  materials".
+
+### Changed
+
+- Material maps made from textures (`vk_rt_materials 2`,
+  `vk_model_materials 2` and `tools/make-pbr-materials.py`) are closer to
+  hand-made ones: bright spots are smoother and more metallic, shapes show
+  more than grain and the relief is gentler. The tool writes `_pbr.png`.
+
+### Fixed
+
+- The relief of material maps (`vk_rt_materials`) was inverted: bumps were
+  lit like dents.
+- Glow maps of models no longer fade in the dark in the Vulkan renderer.
+  They are added at full brightness, as in OpenGL.
+
 ## [1.10.6] - 2026-12-17
 
 ### Added

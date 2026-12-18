@@ -79,8 +79,8 @@ layout(std430, set = 3, binding = 3) readonly buffer Capsules {
     // all of the map's lights; each face lists the ones it uses
     MapLight map_lights[];
 };
-// Material map (vk_rt_materials): tangent space normal in RGB, roughness
-// shift in alpha. The default map has a zero normal, meaning none.
+// Material map (vk_rt_materials): X and Y of the tangent space normal,
+// roughness, metal. The default map's X and Y of -1 mean none.
 layout(set = 4, binding = 0) uniform sampler2D material_sampler;
 
 layout(location = 0) in vec4 v_color;
@@ -683,6 +683,9 @@ float material_detail_factor(vec3 albedo, float roughness)
     return mix(1.0, detail, 0.55 * (1.0 - roughness));
 }
 
+// how metallic the surface is, from its material map
+float material_metal = 0.0;
+
 vec3 material_specular_tint(vec3 albedo, float reflectivity, float roughness)
 {
     float luma = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
@@ -690,7 +693,7 @@ vec3 material_specular_tint(vec3 albedo, float reflectivity, float roughness)
     chroma = mix(vec3(1.0), chroma, smoothstep(0.04, 0.20, luma));
     float gloss = 1.0 - roughness;
     float metallic = 0.55 * reflectivity * gloss * (0.70 + 0.30 * gloss);
-    return mix(vec3(1.0), chroma, metallic);
+    return mix(vec3(1.0), chroma, max(metallic, material_metal));
 }
 
 vec3 material_bump_normal(vec3 position, vec3 normal, vec3 albedo,
@@ -1501,19 +1504,26 @@ void main()
     vec3 shading_normal = material_bump_normal(v_position, normal,
         material_texel.rgb, material_reflect, material_roughness, bump_mask);
     float material_relief = 1.0;
-    if (material_map.b > 0.25 && bump_mask > 0.5) {
-        vec3 tn = material_map.rgb * 2.0 - 1.0;
+    vec2 material_xy = material_map.xy * 2.0 - 1.0;
+    if (material_xy.x + material_xy.y > -1.9 && bump_mask > 0.5) {
+        vec3 tn = vec3(material_xy,
+            sqrt(max(1.0 - dot(material_xy, material_xy), 0.0)));
         vec3 dp2perp = cross(dp2, normal);
         vec3 dp1perp = cross(normal, dp1);
-        vec3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
-        vec3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+        // Both are scaled by the determinant, which is negative for a face
+        // seen from its front: without its sign bumps look like dents.
+        float side = dot(dp1, dp2perp) < 0.0 ? -1.0 : 1.0;
+        vec3 tangent = (dp2perp * duv1.x + dp1perp * duv2.x) * side;
+        vec3 bitangent = (dp2perp * duv1.y + dp1perp * duv2.y) * side;
         float frame_scale = inversesqrt(max(max(dot(tangent, tangent),
                                                 dot(bitangent, bitangent)),
                                             1e-20));
         shading_normal = normalize((tangent * tn.x + bitangent * tn.y) *
                                    frame_scale + normal * tn.z);
-        material_roughness = clamp(material_roughness +
-                                   (material_map.a - 0.5) * 0.8, 0.04, 1.0);
+        material_roughness = clamp(material_map.b, 0.04, 1.0);
+        // metal reflects light in its own color and more of it
+        material_metal = material_map.a;
+        material_reflect = mix(material_reflect, 1.0, material_metal);
 
         // Lightmaps have no direction, so let the relief show under them
         // as if lit from above and slightly to one side. Only the tilt along

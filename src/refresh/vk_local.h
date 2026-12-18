@@ -774,6 +774,8 @@ typedef struct {
     VkPipeline alias_alpha_pipeline;
     VkPipeline alias_depth_pipeline;
     VkPipeline alias_blend_pipeline;
+    VkPipeline alias_glow_pipeline;         // additive, for glow maps
+    VkPipeline alias_glow_bloom_pipeline;
     VkPipeline alias_shadow_pipeline;
     VkPipeline alias_cel_pipeline;
     VkPipeline alias_line_pipeline;
@@ -879,13 +881,9 @@ typedef struct {
     vk_texture_t beam_texture;
     vk_texture_t shockwave_texture;
     vk_texture_t material_default_texture;
-    // material map texture for each world texture, 0 when it has none
-    uint16_t material_texnum[MAX_RIMAGES];
-#if USE_VULKAN_RAYTRACING
-    // material maps made from the world textures (vk_rt_materials 2), for
-    // those without one of their own
-    vk_texture_t material_generated[MAX_RIMAGES];
-#endif
+    // material map of each wall texture (vk_rt_materials) and skin
+    // (vk_model_materials), from its own file or made from it
+    vk_texture_t materials[MAX_RIMAGES];
     vk_texture_t impact_texture;
     vk_mesh_t skybox;
     vk_mesh_t sprite_quad;
@@ -933,6 +931,7 @@ typedef struct {
     bool timestamp_valid[VK_MAX_FRAMES_IN_FLIGHT];
     VkPipeline bound_pipeline;
     VkDescriptorSet bound_texture_descriptor;
+    VkDescriptorSet bound_material_descriptor;
     VkDescriptorSet bound_pixel_world_descriptors[5];
     VkBuffer bound_vertex_buffers[3];
     VkDeviceSize bound_vertex_offsets[3];
@@ -1018,6 +1017,7 @@ extern cvar_t *vk_rt_atmosphere;
 extern cvar_t *vk_rt_bounce;
 extern cvar_t *vk_rt_caustics;
 extern cvar_t *vk_rt_materials;
+extern cvar_t *vk_model_materials;
 extern cvar_t *vk_rt_debug;
 extern cvar_t *vk_rt_dust;
 extern cvar_t *vk_rt_dust_lighting;
@@ -1119,6 +1119,7 @@ void vk_bind_pipeline(VkCommandBuffer cmd, VkPipelineBindPoint bind_point,
 void vk_bind_pixel_world_descriptor(VkCommandBuffer cmd, uint32_t set_index,
                                     VkDescriptorSet set);
 void vk_bind_texture_descriptor(VkCommandBuffer cmd, VkDescriptorSet set);
+void vk_bind_material_descriptor(VkCommandBuffer cmd, VkDescriptorSet set);
 void vk_bind_vertex_buffers(VkCommandBuffer cmd, uint32_t first, uint32_t count,
                             const VkBuffer *buffers,
                             const VkDeviceSize *offsets);
@@ -1272,6 +1273,7 @@ bool vk_build_world_tlas(void);
 bool vk_world_face_is_inline(const bsp_t *bsp, const mface_t *face);
 const vk_rt_material_rule_t *vk_rt_material_rule(const char *name);
 void vk_load_rt_materials(void);
+void vk_rt_material_values(const char *name, float *reflect, float *roughness);
 void vk_probe_raytracing(void);
 void vk_rt_prefix_error(const char *stage);
 void vk_update_rt_ao_descriptor(void);
@@ -1301,6 +1303,11 @@ void vk_destroy_acceleration_structure(vk_acceleration_structure_t *as);
 void vk_draw_snow_cover(const refdef_t *fd);
 void vk_free_snow_cover(void);
 
+// vk_material.c
+void vk_make_material_map(const image_t *image, unsigned index,
+                          const byte *pic);
+VkDescriptorSet vk_material_descriptor(unsigned texnum);
+
 // vk_texture.c
 VkSampler vk_sampler_for_pic_flags(imageflags_t flags);
 bool vk_create_beam_texture(void);
@@ -1314,10 +1321,6 @@ bool vk_create_sampler(VkSampler *sampler);
 bool vk_create_shell_texture(void);
 bool vk_create_shockwave_texture(void);
 bool vk_create_material_default_texture(void);
-#if USE_VULKAN_RAYTRACING
-void vk_make_material_map(const image_t *image, unsigned index,
-                          const byte *pic);
-#endif
 bool vk_create_sky_sampler(VkSampler *sampler);
 bool vk_upload_cubemap(image_t *image, const byte *pic);
 bool vk_upload_texture(image_t *image, byte *pic);

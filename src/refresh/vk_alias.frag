@@ -21,6 +21,9 @@ layout(push_constant) uniform Push {
 } pc;
 
 layout(set = 0, binding = 0) uniform sampler2D tex_sampler;
+// Material map (vk_model_materials): X and Y of the tangent space normal,
+// roughness, metal. The default map's X and Y of -1 mean none.
+layout(set = 2, binding = 0) uniform sampler2D material_sampler;
 
 layout(location = 0) in vec4 v_color;
 layout(location = 1) in vec2 v_uv;
@@ -31,15 +34,45 @@ layout(location = 0) out vec4 out_color;
 layout(location = 1) out vec4 out_bloom;
 
 // Highlights from the lights near the model (vk_model_specular), Blinn's
-// half-vector model. Quake II skins have no gloss map, so brighter texels,
-// which are mostly metal and lit edges, shine more than dark cloth.
+// half-vector model. Without a material map, brighter texels, which are
+// mostly metal and lit edges, shine more than dark cloth.
 const float SHININESS = 16.0;
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-vec3 specular(vec3 texel)
+// The normal of the material map in the model's own space. The texture's
+// axes come from how the position and the texture coordinates change on
+// screen; the sign of the determinant keeps them right for models seen
+// mirrored, such as a left-handed gun.
+vec3 material_normal(vec2 xy, vec3 n)
+{
+    vec3 dp1 = dFdx(v_position);
+    vec3 dp2 = dFdy(v_position);
+    vec2 duv1 = dFdx(v_uv);
+    vec2 duv2 = dFdy(v_uv);
+    vec3 dp2perp = cross(dp2, n);
+    vec3 dp1perp = cross(n, dp1);
+    float side = dot(dp1, dp2perp) < 0.0 ? -1.0 : 1.0;
+    vec3 tangent = (dp2perp * duv1.x + dp1perp * duv2.x) * side;
+    vec3 bitangent = (dp2perp * duv1.y + dp1perp * duv2.y) * side;
+    float scale = inversesqrt(max(max(dot(tangent, tangent),
+                                      dot(bitangent, bitangent)), 1e-20));
+    float z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+    return normalize((tangent * xy.x + bitangent * xy.y) * scale + n * z);
+}
+
+// The directional shading of vk_alias.vert.
+float shade(vec3 n)
+{
+    float d = dot(n, pc.shadedir.xyz);
+    return (d < 0.0 ? d * 0.3 : d) + 1.0;
+}
+
+vec3 specular(vec3 texel, vec3 n, bool mapped, float roughness, float metal)
 {
     if (pc.spec_eye.w <= 0.0)
         return vec3(0.0);
-    vec3 n = normalize(v_normal);
+    float gloss = 1.0 - roughness;
+    float shininess = mapped ? mix(4.0, 96.0, gloss * gloss) : SHININESS;
     vec3 v = normalize(pc.spec_eye.xyz - v_position);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 4; i++) {
@@ -52,18 +85,22 @@ vec3 specular(vec3 texel)
             continue;
         float nh = max(dot(n, normalize(l + v)), 0.0);
         // faded in where the surface turns to the light, not cut off
-        sum += color * 2.0 * pow(nh, SHININESS) *
+        sum += color * 2.0 * pow(nh, shininess) *
             smoothstep(0.0, 0.25, nl);
     }
-    float luma = dot(texel, vec3(0.2126, 0.7152, 0.0722));
-    return sum * (0.3 + 0.7 * sqrt(luma)) * pc.spec_eye.w;
+    float luma = dot(texel, LUMA);
+    if (!mapped)
+        return sum * (0.3 + 0.7 * sqrt(luma)) * pc.spec_eye.w;
+    // Smooth surfaces and metal shine more, and metal in its own color.
+    vec3 tint = clamp(texel / max(luma, 0.08), vec3(0.45), vec3(1.65));
+    return sum * mix(0.35, 1.0, metal) * mix(0.25, 1.6, gloss) *
+        mix(vec3(1.0), tint, metal) * pc.spec_eye.w;
 }
 
 void main()
 {
     float mode = mod(v_mode, 4.0);
     vec2 uv = v_uv;
-
 
     if (mode > 1.5) {
         out_color = v_color;
@@ -79,6 +116,20 @@ void main()
     }
 
     out_color = texture(tex_sampler, uv);
+    // sampled before the discard, which would undefine the derivatives
+    vec4 material = texture(material_sampler, uv);
+    vec2 relief = material.xy * 2.0 - 1.0;
+    bool mapped = relief.x + relief.y > -1.9;
+    vec3 normal = normalize(v_normal);
+    vec3 shading_normal = mapped ? material_normal(relief, normal) : normal;
+#ifdef ALPHA_TEST
+    if (out_color.a <= 0.666)
+        discard;
+#endif
+    vec4 color = v_color;
+    // the vertex shader lit the smooth surface: light the relief instead
+    if (mapped && pc.shadedir.w != 0.0)
+        color.rgb *= shade(shading_normal) / shade(normal);
     // Skin tints that recolor the texture, like a recolored skin would be:
     // a gradient from the dark color along luminance^gamma, before lighting.
     if (pc.skin_tint.a > 0.0 && pc.skin_tint_dark.a > 0.0) {
@@ -91,14 +142,15 @@ void main()
         float luma = dot(out_color.rgb, vec3(0.2126, 0.7152, 0.0722));
         out_color.rgb = mix(out_color.rgb, vec3(luma), pc.desaturation);
     }
-    vec3 shine = specular(out_color.rgb);
+    vec3 shine = specular(out_color.rgb, shading_normal, mapped,
+                          material.b, material.a);
     if (pc.intensity < 0.0) {
         out_color.rgb *= (out_color.r + out_color.g + out_color.b) / 3.0;
         out_color.rgb *= v_color.a;
     } else {
         out_color.rgb *= pc.intensity;
     }
-    out_color *= v_color;
+    out_color *= color;
     // Skin tints (cl_itemtint and friends): recolor by luminance, like the
     // OpenGL shader backend.
     if (pc.skin_tint.a > 0.0 && pc.skin_tint_dark.a <= 0.0) {

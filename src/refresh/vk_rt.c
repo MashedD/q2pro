@@ -27,13 +27,35 @@ const vk_rt_material_rule_t *vk_rt_material_rule(const char *name)
     char normalized[MAX_TEXNAME];
     if (!name)
         return NULL;
-    Q_strlcpy(normalized, name, sizeof(normalized));
-    vk_rt_material_normalize(normalized);
+    // image names have a directory and an extension that may not fit
+    if (!Q_stricmpn(name, "textures/", 9))
+        name += 9;
+    COM_StripExtension(normalized, name, sizeof(normalized));
     for (uint32_t i = 0; i < vk.world.rt_material_rule_count; i++) {
         if (!Q_stricmp(vk.world.rt_material_rules[i].name, normalized))
             return &vk.world.rt_material_rules[i];
     }
     return NULL;
+}
+
+// How much the world texture name reflects and how rough it is.
+void vk_rt_material_values(const char *name, float *reflect, float *roughness)
+{
+    *reflect = 1.0f;
+    *roughness = 0.5f;
+    if (!vk.world.rt_material_file_loaded)
+        return;
+    const vk_rt_material_rule_t *rule = vk_rt_material_rule(name);
+    if (rule) {
+        *reflect = rule->reflect;
+        *roughness = rule->roughness;
+    } else {
+        // Keep SSR useful on maps whose floor textures are not present in
+        // the optional allowlist.  The shader's normal mask rejects walls;
+        // liquids and other translucent faces are excluded separately.
+        *reflect = 0.514f;
+        *roughness = 0.70f;
+    }
 }
 
 void vk_load_rt_materials(void)
