@@ -1748,6 +1748,15 @@ r_texture_set::
     that only exist in another format are still loaded, and skins stay as
     usual.
 
+r_sky_set::
+    Name of the set to use for skies, chosen apart from ‘r_texture_set’.
+    Files of the set ‘space’ are found under `sets/space/` by their usual
+    names, for example `sets/space/env/unit1_rt.png`. A set should have all
+    six sides of a sky. As with ‘r_texture_set’, several sets can be given,
+    separated by commas, skies that no set has are loaded as usual, and it
+    can be changed while playing. Needs ‘r_override_textures’. Default value
+    is "none" (the usual skies).
+
 .MD2 model overrides
 ********************
 When Q2PRO attempts to load an alias model from disk, it determines actual

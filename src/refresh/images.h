@@ -60,7 +60,7 @@ typedef struct image_s {
     char            name[MAX_QPATH]; // game path
     uint8_t         baselen; // without extension
     uint8_t         type;
-    uint8_t         texture_set; // place in r_texture_set it came from, or 0
+    uint8_t         texture_set; // place in the list of sets it came from, or 0
     uint16_t        flags;
     uint16_t        width, height; // source image
     uint16_t        upload_width, upload_height; // after power of two and picmip

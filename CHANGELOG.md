@@ -6,6 +6,11 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `r_sky_set` switches between sets of skies while playing, apart from
+  `r_texture_set`. A set keeps its skies under `sets/<name>/env/`.
+
 ## [1.11.1] - 2026-12-18
 
 ### Fixed
