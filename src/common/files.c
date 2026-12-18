@@ -3707,7 +3707,7 @@ void FS_AddConfigFiles(bool init)
     if (!init && !fs_autoexec->integer)
         return;
 
-    // default.cfg may come from packfile, but config.cfg and autoexec.cfg
+    // default.cfg may come from packfile, but q2config.cfg and autoexec.cfg
     // must be real files within the game directory.
     Com_AddConfigFile(COM_DEFAULT_CFG, flag);
     // Defaults of a packaged release (q2pro.pkz) go on top of the game's own
@@ -3718,7 +3718,7 @@ void FS_AddConfigFiles(bool init)
 
     // autoexec.cfg is executed twice, first from basedir and then from
     // gamedir. This ensures user settings configured in baseq2/autoexec.cfg
-    // override those in default.cfg and config.cfg.
+    // override those in default.cfg and q2config.cfg.
     if (*fs_game->string)
         Com_AddConfigFile(COM_AUTOEXEC_CFG, FS_TYPE_REAL | FS_PATH_BASE);
     Com_AddConfigFile(COM_AUTOEXEC_CFG, FS_TYPE_REAL | FS_PATH_GAME);

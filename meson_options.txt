@@ -52,7 +52,7 @@ option('game-new-api',
 option('config-file',
   type: 'string',
   value: '',
-  description: 'Name of the saved configuration file. Default is q2config.cfg on Windows and config.cfg elsewhere')
+  description: 'Name of the saved configuration file. Default is q2config.cfg')
 
 option('homedir',
   type: 'string',

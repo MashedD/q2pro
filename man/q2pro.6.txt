@@ -49,7 +49,7 @@ documentation, and is out of scope of this manual page.
 *+set deathmatch 1*::
     Enable deathmatch mode (no monsters, etc).
 
-*+exec config.cfg*::
+*+exec q2config.cfg*::
     Execute the specified configuration file. May be specified more than once.
 
 *+map q2dm1*::
