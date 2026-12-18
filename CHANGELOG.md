@@ -6,6 +6,12 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `r_texture_set original` leaves skins alone. Packages that replace items
+  could show them in wrong colors, because the 8-bit skins next to theirs
+  belonged to other versions.
+
 ## [1.11.0] - 2026-12-18
 
 ### Added

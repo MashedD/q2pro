@@ -1827,11 +1827,12 @@ static void r_texture_formats_changed(cvar_t *self)
     }
 }
 
-// The texture set "original" is the 8-bit walls and skins without overrides.
+// The texture set "original" is the 8-bit walls without overrides. Skins stay
+// as they are: packages replace models along with them, and an 8-bit skin of
+// the same name may belong to another model or be an older version.
 static bool original_textures(imagetype_t type)
 {
-    return (type == IT_WALL || type == IT_SKIN) &&
-        !strcmp(r_texture_set->string, "original");
+    return type == IT_WALL && !strcmp(r_texture_set->string, "original");
 }
 
 static bool need_override_image(imagetype_t type, imageformat_t fmt)
@@ -2014,8 +2015,7 @@ size_t IMG_SourceName(const image_t *image, char *buffer, size_t size)
     if (image->texture_set)
         return texture_set_name(image->texture_set, image->name, buffer, size);
     const char *ext = image->name + image->baselen + 1;
-    if (original_textures(image->type) &&
-        (!Q_stricmp(ext, "wal") || !Q_stricmp(ext, "pcx")))
+    if (original_textures(image->type) && !Q_stricmp(ext, "wal"))
         return size;
 #endif
     return Q_strlcpy(buffer, image->name, size);
