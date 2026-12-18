@@ -15,6 +15,11 @@ All notable changes to this fork are documented here. The format follows
   items in the Vulkan renderer: 1 from files, 2 also makes them from skins
   without one. It is off by default and in Effects Setup as "model
   materials".
+- `r_texture_set` switches between sets of wall textures and skins while
+  playing. A set keeps its files, with their glow and material maps, under
+  `sets/<name>/` by their usual names. `woolf,tosher` fills the gaps of
+  the first set with the second, and `original` shows the 8-bit textures of
+  the game.
 
 ### Changed
 

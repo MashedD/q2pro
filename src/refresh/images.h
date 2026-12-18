@@ -60,6 +60,7 @@ typedef struct image_s {
     char            name[MAX_QPATH]; // game path
     uint8_t         baselen; // without extension
     uint8_t         type;
+    uint8_t         texture_set; // place in r_texture_set it came from, or 0
     uint16_t        flags;
     uint16_t        width, height; // source image
     uint16_t        upload_width, upload_height; // after power of two and picmip
@@ -103,6 +104,7 @@ void IMG_SetUploadBackend(const image_upload_t *backend);
 void IMG_Unload(image_t *image);
 void IMG_Load(image_t *image, byte *pic);
 byte *IMG_LoadPixels(const char *name, int *width, int *height);
+size_t IMG_SourceName(const image_t *image, char *buffer, size_t size);
 qhandle_t IMG_RegisterImage(const char *name, imagetype_t type,
                             imageflags_t flags);
 bool IMG_GetPicSize(int *w, int *h, qhandle_t pic);
