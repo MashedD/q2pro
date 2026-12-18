@@ -305,9 +305,11 @@ typedef struct {
     bool            lm_decoupled;
 
     // contact shadows baked for the lightmap (BSP_SetContactShadows): the
-    // part of the rays blocked at each lightmap byte, 1 to 255 and 0 for
-    // none, how strong they are, and the light kept for each of those
+    // part of the rays blocked at each luxel, 1 to 255 and 0 for none, where
+    // the luxels of each face start (0 if not baked), how strong they are,
+    // and the light kept for each of those
     byte            *contact;
+    size_t          *contact_offsets;
     float           contact_strength;
     byte            contact_shade[256];
 #endif

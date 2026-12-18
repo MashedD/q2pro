@@ -70,7 +70,9 @@ static bool point_in_solid(const bsp_t *bsp, const vec3_t point)
     return CM_PointContents(point, bsp->nodes, bsp->extended) & MASK_SOLID;
 }
 
-// how far a ray goes before it hits the world, or -1 if it reaches its end
+// How far a ray goes before it hits the world, or -1 if it reaches its end.
+// Light comes from the sky, so its brushes, which nobody sees as solid, do
+// not block it.
 static float trace_hit_distance(const bsp_t *bsp, const vec3_t start,
                                 const vec3_t dir)
 {
@@ -80,7 +82,8 @@ static float trace_hit_distance(const bsp_t *bsp, const vec3_t start,
     VectorMA(start, CONTACT_REACH, dir, end);
     CM_BoxTrace(&trace, start, end, vec3_origin, vec3_origin,
                 bsp->nodes, MASK_SOLID, bsp->extended);
-    if (trace.fraction >= 1.0f)
+    if (trace.fraction >= 1.0f ||
+        (trace.surface && trace.surface->flags & SURF_SKY))
         return -1.0f;
     return trace.fraction * CONTACT_REACH;
 }
@@ -186,23 +189,13 @@ static bool luxel_origin(const bsp_t *bsp, const vec3_t point,
     }
 }
 
-static void bake_face(const bsp_t *bsp, const mface_t *face, byte *contact)
+static void bake_face(const bsp_t *bsp, const mface_t *face, byte *dst)
 {
     luxel_solver_t solver;
     vec3_t normal, center;
     int w = face->lm_width;
     int h = face->lm_height;
-    size_t size = (size_t)w * h * 3;
-    size_t offset;
 
-    if (!face->lightmap || !face->numstyles || !face->plane ||
-        w < 1 || h < 1 || face->numsurfedges < 3)
-        return;
-    if (face->lightmap < bsp->lightmap)
-        return;
-    offset = face->lightmap - bsp->lightmap;
-    if (offset + size * face->numstyles > bsp->numlightmapbytes)
-        return;
     if (!init_luxel_solver(&solver, face))
         return;
 
@@ -228,12 +221,29 @@ static void bake_face(const bsp_t *bsp, const mface_t *face, byte *contact)
             if (luxel_origin(bsp, point, center, normal, origin))
                 value = 1 + Q_rint(contact_occlusion(bsp, origin, normal) * 254);
 
-            // the same for the luxel in every style
-            byte *dst = contact + offset + (t * w + s) * 3;
-            for (int j = 0; j < face->numstyles; j++, dst += size)
-                dst[0] = dst[1] = dst[2] = value;
+            *dst++ = value;
         }
     }
+}
+
+// Number of luxels of a face to bake, or 0 for none. The sky has no light
+// of its own to darken.
+static size_t num_contact_luxels(const bsp_t *bsp, const mface_t *face)
+{
+    int w = face->lm_width;
+    int h = face->lm_height;
+
+    if (!face->lightmap || !face->numstyles || !face->plane ||
+        w < 1 || h < 1 || face->numsurfedges < 3)
+        return 0;
+    if (face->texinfo->c.flags & SURF_SKY || face->lightmap < bsp->lightmap)
+        return 0;
+
+    size_t offset = face->lightmap - bsp->lightmap;
+    size_t size = (size_t)w * h;
+    if (offset + size * 3 * face->numstyles > bsp->numlightmapbytes)
+        return 0;
+    return size;
 }
 
 static void bake_contact(bsp_t *bsp)
@@ -241,9 +251,6 @@ static void bake_contact(bsp_t *bsp)
 #if USE_DEBUG
     unsigned start = Sys_Milliseconds();
 #endif
-
-    // 0 for the bytes of no face of the world, which keep their light
-    bsp->contact = Z_Mallocz(bsp->numlightmapbytes);
 
     // the faces of doors, platforms and other models that can move; model
     // 0, the world, need not list its own
@@ -253,11 +260,29 @@ static void bake_contact(bsp_t *bsp)
         memset(moving + (model->firstface - bsp->faces), 1, model->numfaces);
     }
 
+    // Every face has its own place. Where its light is in the lightmap
+    // would not do: faces may share that, and all of the sky is at the
+    // start of it, over the light of other faces. The luxel at 0 belongs to
+    // the faces that are not baked.
+    size_t total = 1;
+    bsp->contact_offsets = Z_Mallocz(bsp->numfaces *
+                                     sizeof(bsp->contact_offsets[0]));
     for (int i = 0; i < bsp->numfaces; i++) {
-        if (!moving[i])
-            bake_face(bsp, &bsp->faces[i], bsp->contact);
+        size_t size = moving[i] ? 0 : num_contact_luxels(bsp, &bsp->faces[i]);
+        if (size) {
+            bsp->contact_offsets[i] = total;
+            total += size;
+        }
     }
     Z_Free(moving);
+
+    // 0 for luxels that keep their light
+    bsp->contact = Z_Mallocz(total);
+    for (int i = 0; i < bsp->numfaces; i++) {
+        if (bsp->contact_offsets[i])
+            bake_face(bsp, &bsp->faces[i],
+                      bsp->contact + bsp->contact_offsets[i]);
+    }
 
 #if USE_DEBUG
     Com_DPrintf("%s: contact shadows baked in %u ms\n", bsp->name,
@@ -307,20 +332,20 @@ How much of the light to keep at luxel (s, t) of a face, from 0 to 255.
 */
 byte BSP_ContactShade(const bsp_t *bsp, const mface_t *face, int s, int t)
 {
-    if (!bsp->contact || bsp->contact_strength <= 0 || !face->lightmap ||
-        face->lightmap < bsp->lightmap)
+    if (!bsp->contact || bsp->contact_strength <= 0)
         return 255;
 
-    size_t offset = face->lightmap - bsp->lightmap +
-        ((size_t)t * face->lm_width + s) * 3;
-    if (offset >= bsp->numlightmapbytes)
+    size_t offset = bsp->contact_offsets[face - bsp->faces];
+    if (!offset)
         return 255;
-    return bsp->contact_shade[bsp->contact[offset]];
+    return bsp->contact_shade[bsp->contact[offset +
+                                           (size_t)t * face->lm_width + s]];
 }
 
 void BSP_FreeContactShadows(bsp_t *bsp)
 {
     Z_Freep(&bsp->contact);
+    Z_Freep(&bsp->contact_offsets);
 }
 
 #endif // USE_REF

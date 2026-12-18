@@ -29,6 +29,9 @@ All notable changes to this fork are documented here. The format follows
   lit like dents.
 - Glow maps of models no longer fade in the dark in the Vulkan renderer.
   They are added at full brightness, as in OpenGL.
+- Contact shadows (`gl_contact_shadows`) without ray tracing no longer leave
+  dark blotches on walls and floors of maps with a sky, such as outside on
+  base1.
 
 ## [1.10.6] - 2026-12-17
 
