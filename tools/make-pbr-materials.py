@@ -2,16 +2,16 @@
 """Generate material maps for Vulkan ray tracing from wall textures.
 
 For every texture under textures/ in the given packages or directories, this
-writes textures/<path>_n.png next to it in a new package: RGB is a tangent
-space normal map (X right, Y down the texture, as the texture is laid out;
-OpenGL convention, 128 is flat) and alpha shifts roughness, where 128 keeps
-the value from materials/rt_reflections.mat, lower is smoother and higher
-is rougher.
+writes textures/<path>_pbr.png into a new package: red and green hold the X
+and Y of a tangent space normal (X right, Y down the texture, 128 is flat),
+blue roughness and alpha how metallic the surface is.
 
 The maps are derived from the color only: relief comes from brightness with
-broad shading removed, and roughness from how bright and how busy a spot is.
-That is a guess, not hand-made relief, but computed once with care it is
-smoother than what a shader can guess per pixel.
+broad shading removed. Bright spots are smoother and more metallic than dark
+ones, which are mostly dirt and gaps, and busy ones more metallic. How rough
+and metallic the whole texture is comes from its name, see KINDS. The weights
+were chosen by comparing the result with hand-made maps of such textures. It
+is still a guess, not hand-made relief.
 
 Later inputs override earlier ones, as packages do in the game. Generated
 maps are made from the textures they are given, so share them only where
@@ -24,6 +24,7 @@ Usage:
 import argparse
 import io
 import os
+import re
 import sys
 import zipfile
 
@@ -32,6 +33,18 @@ from PIL import Image
 
 EXTENSIONS = ('.png', '.tga', '.jpg', '.jpeg', '.wal')
 SKIP_PARTS = ('sky', '/env/')
+
+# Name pattern, roughness, metal: the first match counts.
+KINDS = (
+    (r'rock|grass|dirt|mud|sand|broken|rubble', 0.80, 0.02),
+    (r'^\W*\d*mine', 0.40, 0.80),
+    (r'grat|grnx|florr|fan|pipe?\d', 0.58, 0.40),
+    (r'comp|scr?een|monitor|keypad', 0.40, 0.25),
+    (r'ceil', 0.42, 0.20),
+    (r'wood|crate|box', 0.66, 0.15),
+    (r'^\W*\d*c_?\d|conc|brick|stone|basic|wall', 0.70, 0.02),
+    (r'met', 0.62, 0.15),
+)
 
 
 def collect(inputs):
@@ -58,7 +71,7 @@ def add(found, rel, where):
     if lower.endswith('.wal'):
         return      # paletted originals: needs the palette, not handled
     stem = rel.rsplit('.', 1)[0]
-    if stem.endswith(('_n', '_glow', '_light')) or any(p in lower for p in SKIP_PARTS):
+    if stem.endswith(('_n', '_pbr', '_glow', '_light')) or any(p in lower for p in SKIP_PARTS):
         return
     found[stem] = where
 
@@ -91,41 +104,51 @@ def blur(a, radius):
     return a
 
 
-def make_maps(img, strength):
+def base_values(stem):
+    """Roughness and metal of a whole texture, guessed from its name."""
+    name = stem.rsplit('/', 1)[-1].lower()
+    for pattern, rough, metal in KINDS:
+        if re.search(pattern, name):
+            return rough, metal
+    return 0.58, 0.10
+
+
+def make_maps(img, strength, rough, metal):
     rgb = np.asarray(img.convert('RGB'), dtype=np.float32) / 255.0
     h, w, _ = rgb.shape
     luma = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     size = min(w, h)
 
     # Height: brightness with broad shading taken out, so painted light and
-    # shadow do not turn into slopes, plus a little of the finest detail.
-    broad = blur(luma, size / 8)
-    height = (luma - broad) + 0.35 * (luma - blur(luma, max(1, size / 64)))
-    height = blur(height, max(1, size / 256))
+    # shadow do not turn into slopes. Shapes count for more than grain.
+    height = luma - blur(luma, size / 8)
+    height += 2 * blur(height, size / 64)
 
     # Slopes in brightness per texel. Scale them so that the steepest tenth
-    # of the texture tilts by about 35 degrees, but never by more than a
+    # of the texture tilts by about 26 degrees, but never by more than a
     # texture of strong contrast would get, so nearly flat textures don't
     # have their noise blown up into relief.
     dx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
     dy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5
     p90 = float(np.percentile(np.hypot(dx, dy), 90)) or 1.0
-    scale = min(0.7 / p90, 60.0 * size / 256.0) * strength
+    scale = min(0.5 / p90, 14.0 * size / 256.0) * strength
     dx *= scale
     dy *= scale
-    n = np.stack([-dx, -dy, np.ones_like(dx)], axis=-1)
-    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    length = np.sqrt(dx * dx + dy * dy + 1)
 
-    # Roughness shift: busy or dark spots rougher, smooth bright ones
-    # smoother.
-    busy = blur(np.abs(luma - blur(luma, max(1, size / 32))), max(1, size / 64))
-    busy = busy / (float(np.percentile(busy, 95)) or 1.0)
-    shift = 0.6 * (np.clip(busy, 0, 1) - 0.5) + 0.4 * (0.5 - np.clip(luma / 0.6, 0, 1))
-    alpha = np.clip(128 + shift * 110, 1, 255)
+    # Both against the texture's own contrast.
+    contrast = float(luma.std()) + 0.02
+    bright = (luma - blur(luma, size / 6)) / contrast
+    busy = np.abs(luma - blur(luma, size / 80))
+    busy = (blur(busy, size / 80) - busy.mean()) / contrast
+    roughness = np.clip(rough - 0.18 * bright - 0.10 * busy, 0.1, 1)
+    metalness = np.clip(metal + (0.04 + 0.25 * metal) * (0.5 * bright + busy), 0, 1)
 
-    out = np.empty((h, w, 4), dtype=np.uint8)
-    out[..., :3] = np.clip(np.rint((n * 0.5 + 0.5) * 255), 0, 255)
-    out[..., 3] = np.rint(alpha)
+    out = np.stack([-dx / length * 0.5 + 0.5, -dy / length * 0.5 + 0.5,
+                    roughness, metalness], axis=-1)
+    out = np.rint(out * 255).astype(np.uint8)
+    # Coarse steps of roughness and metal don't show, and pack much better.
+    out[..., 2:] = out[..., 2:] // 8 * 8 + 4
     return Image.fromarray(out, 'RGBA')
 
 
@@ -157,10 +180,10 @@ def main():
                 f = args.max_size / max(img.size)
                 img = img.resize((max(1, round(img.width * f)),
                                   max(1, round(img.height * f))), Image.LANCZOS)
-            maps = make_maps(img, args.strength)
+            maps = make_maps(img, args.strength, *base_values(stem))
             buf = io.BytesIO()
             maps.save(buf, 'PNG', optimize=True)
-            out.writestr(stem + '_n.png', buf.getvalue())
+            out.writestr(stem + '_pbr.png', buf.getvalue())
             if i % 100 == 0:
                 print(f'{i}/{len(textures)}', file=sys.stderr)
     os.replace(tmp, args.output)

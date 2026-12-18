@@ -1245,7 +1245,7 @@ vk_rt_materials::
     relief then stays on the surface as the camera moves, rather than being
     guessed anew on screen each frame. The 28 textures of a custom map took
     about 140 ms. Changing it reloads the textures. The tool
-    `tools/make-pbr-materials.py` makes `_n.png` maps from a texture pack. No
+    `tools/make-pbr-materials.py` makes `_pbr.png` maps from a texture pack. No
     maps are included. Default value is 0 (off).
 
 Material maps::

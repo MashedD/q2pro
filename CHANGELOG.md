@@ -16,6 +16,13 @@ All notable changes to this fork are documented here. The format follows
   without one. It is off by default and in Effects Setup as "model
   materials".
 
+### Changed
+
+- Material maps made from textures (`vk_rt_materials 2`,
+  `vk_model_materials 2` and `tools/make-pbr-materials.py`) are closer to
+  hand-made ones: bright spots are smoother and more metallic, shapes show
+  more than grain and the relief is gentler. The tool writes `_pbr.png`.
+
 ### Fixed
 
 - The relief of material maps (`vk_rt_materials`) was inverted: bumps were

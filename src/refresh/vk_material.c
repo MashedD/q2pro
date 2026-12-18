@@ -16,8 +16,8 @@
 //
 // With 2 they are made from the texture, as tools/make-pbr-materials.py
 // does: height is brightness with broad shading taken out, so that painted
-// light and shadow do not turn into slopes, and roughness follows how busy
-// and how bright a spot is. It is a guess, not hand-made relief.
+// light and shadow do not turn into slopes, and roughness and metal follow
+// how bright and how busy a spot is. It is a guess, not hand-made relief.
 
 #include "vk_local.h"
 #include "common/files.h"
@@ -119,86 +119,7 @@ static float *material_luma(const byte *pic, int width, int height,
     return luma;
 }
 
-// Makes the material map of a texture of width by height RGBA pixels.
-// Returns it, out_w by out_h RGBA pixels, to be freed with Z_Free.
-static byte *make_material(const byte *pic, int width, int height,
-                           int *out_w, int *out_h)
-{
-    int w, h;
-    float *luma = material_luma(pic, width, height, &w, &h);
-    int n = w * h;
-    int size = min(w, h);
-    float *tmp = Z_Malloc(sizeof(*tmp) * n);
-    float *broad = Z_Malloc(sizeof(*broad) * n);
-    float *fine = Z_Malloc(sizeof(*fine) * n);
-    float *height_map = Z_Malloc(sizeof(*height_map) * n);
-    float *slope = Z_Malloc(sizeof(*slope) * n);
-    byte *out = Z_Malloc(n * 4);
-
-    // height: brightness with broad shading taken out, plus a little of
-    // the finest detail
-    memcpy(broad, luma, sizeof(*luma) * n);
-    blur(broad, tmp, w, h, max(1, size / 8));
-    memcpy(fine, luma, sizeof(*luma) * n);
-    blur(fine, tmp, w, h, max(1, size / 64));
-    for (int i = 0; i < n; i++)
-        height_map[i] = (luma[i] - broad[i]) + 0.35f * (luma[i] - fine[i]);
-    blur(height_map, tmp, w, h, max(1, size / 256));
-
-    // Slopes per texel, scaled so that the steepest tenth of the texture
-    // tilts by about 35 degrees, but never by more than a texture of
-    // strong contrast would get, so that nearly flat textures do not have
-    // their noise blown up into relief.
-    float *dx = broad, *dy = fine;  // no longer needed as they were
-    for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-            int i = y * w + x;
-            dx[i] = (height_map[y * w + (x + 1) % w] -
-                     height_map[y * w + (x - 1 + w) % w]) * 0.5f;
-            dy[i] = (height_map[((y + 1) % h) * w + x] -
-                     height_map[((y - 1 + h) % h) * w + x]) * 0.5f;
-            slope[i] = sqrtf(dx[i] * dx[i] + dy[i] * dy[i]);
-        }
-    }
-    float p90 = percentile(slope, n, 0.9f);
-    float scale = min(p90 > 0.0f ? 0.7f / p90 : 0.0f, 60.0f * size / 256.0f);
-
-    // Roughness: busy or dark spots rougher, smooth bright ones smoother.
-    float *busy = height_map;       // done with the height too
-    memcpy(busy, luma, sizeof(*luma) * n);
-    blur(busy, tmp, w, h, max(1, size / 32));
-    for (int i = 0; i < n; i++)
-        busy[i] = fabsf(luma[i] - busy[i]);
-    blur(busy, tmp, w, h, max(1, size / 64));
-    float p95 = percentile(busy, n, 0.95f);
-    if (p95 <= 0.0f)
-        p95 = 1.0f;
-
-    for (int i = 0; i < n; i++) {
-        vec3_t normal = { -dx[i] * scale, -dy[i] * scale, 1.0f };
-        VectorNormalize(normal);
-        float b = Q_clipf(busy[i] / p95, 0.0f, 1.0f);
-        float shift = 0.6f * (b - 0.5f) +
-            0.4f * (0.5f - Q_clipf(luma[i] / 0.6f, 0.0f, 1.0f));
-        byte *o = out + i * 4;
-        for (int j = 0; j < 3; j++)
-            o[j] = Q_clip(Q_rint((normal[j] * 0.5f + 0.5f) * 255.0f), 0, 255);
-        o[3] = Q_clip(Q_rint(128.0f + shift * 110.0f), 1, 255);
-    }
-
-    Z_Free(luma);
-    Z_Free(tmp);
-    Z_Free(broad);
-    Z_Free(fine);
-    Z_Free(height_map);
-    Z_Free(slope);
-
-    *out_w = w;
-    *out_h = h;
-    return out;
-}
-
-// Roughness that a relative map of this texture shifts.
+// Roughness of the whole texture, which maps shift.
 static float base_roughness(const image_t *image)
 {
 #if USE_VULKAN_RAYTRACING
@@ -212,9 +133,103 @@ static float base_roughness(const image_t *image)
     return 0.6f;
 }
 
+// Makes the material map of a texture of width by height RGBA pixels, in the
+// layout the shaders read, around the given roughness. Returns it, out_w by
+// out_h RGBA pixels, to be freed with Z_Free.
+static byte *make_material(const byte *pic, int width, int height,
+                           float roughness, int *out_w, int *out_h)
+{
+    int w, h;
+    float *luma = material_luma(pic, width, height, &w, &h);
+    int n = w * h;
+    int size = min(w, h);
+    float *tmp = Z_Malloc(sizeof(*tmp) * n);
+    float *a = Z_Malloc(sizeof(*a) * n);
+    float *b = Z_Malloc(sizeof(*b) * n);
+    float *slope = Z_Malloc(sizeof(*slope) * n);
+    byte *out = Z_Malloc(n * 4);
+
+    // height: brightness with broad shading taken out, where shapes count
+    // for more than grain
+    memcpy(a, luma, sizeof(*luma) * n);
+    blur(a, tmp, w, h, max(1, size / 8));
+    for (int i = 0; i < n; i++)
+        a[i] = luma[i] - a[i];
+    memcpy(b, a, sizeof(*a) * n);
+    blur(b, tmp, w, h, max(1, size / 64));
+    for (int i = 0; i < n; i++)
+        a[i] += 2.0f * b[i];
+
+    // Slopes per texel, scaled so that the steepest tenth of the texture
+    // tilts by about 26 degrees, but never by more than a texture of
+    // strong contrast would get, so that nearly flat textures do not have
+    // their noise blown up into relief.
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            float dx = (a[y * w + (x + 1) % w] -
+                        a[y * w + (x - 1 + w) % w]) * 0.5f;
+            float dy = (a[((y + 1) % h) * w + x] -
+                        a[((y - 1 + h) % h) * w + x]) * 0.5f;
+            tmp[i] = dx;
+            b[i] = dy;
+            slope[i] = sqrtf(dx * dx + dy * dy);
+        }
+    }
+    float p90 = percentile(slope, n, 0.9f);
+    float scale = min(p90 > 0.0f ? 0.5f / p90 : 0.0f, 14.0f * size / 256.0f);
+    for (int i = 0; i < n; i++) {
+        vec3_t normal = { -tmp[i] * scale, -b[i] * scale, 1.0f };
+        VectorNormalize(normal);
+        out[i * 4 + 0] = Q_rint((normal[0] * 0.5f + 0.5f) * 255.0f);
+        out[i * 4 + 1] = Q_rint((normal[1] * 0.5f + 0.5f) * 255.0f);
+    }
+
+    // Bright spots are smoother and more metallic than dark ones, which are
+    // mostly dirt and gaps, and busy ones more metallic, both against the
+    // texture's own contrast. The weights are those that came closest to
+    // hand-made maps of such textures.
+    float mean = 0.0f, square = 0.0f;
+    for (int i = 0; i < n; i++) {
+        mean += luma[i] / n;
+        square += luma[i] * luma[i] / n;
+    }
+    float contrast = sqrtf(max(square - mean * mean, 0.0f)) + 0.02f;
+
+    float *busy = slope;            // done with the slopes
+    memcpy(b, luma, sizeof(*luma) * n);
+    blur(b, tmp, w, h, max(1, size / 80));
+    float busy_mean = 0.0f;
+    for (int i = 0; i < n; i++) {
+        busy[i] = fabsf(luma[i] - b[i]);
+        busy_mean += busy[i] / n;
+    }
+    blur(busy, tmp, w, h, max(1, size / 80));
+    memcpy(a, luma, sizeof(*luma) * n);
+    blur(a, tmp, w, h, max(1, size / 6));
+
+    for (int i = 0; i < n; i++) {
+        float bright_spot = (luma[i] - a[i]) / contrast;
+        float busy_spot = (busy[i] - busy_mean) / contrast;
+        float rough = roughness - 0.18f * bright_spot - 0.10f * busy_spot;
+        float metal = 0.10f + 0.065f * (0.5f * bright_spot + busy_spot);
+        out[i * 4 + 2] = Q_rint(Q_clipf(rough, 0.1f, 1.0f) * 255.0f);
+        out[i * 4 + 3] = Q_rint(Q_clipf(metal, 0.0f, 1.0f) * 255.0f);
+    }
+
+    Z_Free(luma);
+    Z_Free(tmp);
+    Z_Free(a);
+    Z_Free(b);
+    Z_Free(slope);
+
+    *out_w = w;
+    *out_h = h;
+    return out;
+}
+
 // Turns a map with a whole normal in RGB and a shift of roughness in alpha,
-// such as textures/<name>_n.png and the maps made here, into the layout the
-// shaders read: the normal's X and Y, roughness and how metallic it is.
+// such as textures/<name>_n.png, into the layout the shaders read: the normal's X and Y, roughness and how metallic it is.
 static void convert_relative_map(byte *map, int count, float roughness)
 {
     for (int i = 0; i < count; i++, map += 4) {
@@ -298,8 +313,7 @@ void vk_make_material_map(const image_t *image, unsigned index,
         if (mode != 2 || image->upload_width < 8 || image->upload_height < 8)
             return;
         map = make_material(pic, image->upload_width, image->upload_height,
-                            &w, &h);
-        convert_relative_map(map, w * h, base_roughness(image));
+                            base_roughness(image), &w, &h);
     }
 
     if (vk_upload_texture_data(texture, w, h, map, true))
