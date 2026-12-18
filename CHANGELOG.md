@@ -6,6 +6,13 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The saved configuration file is `q2config.cfg` on every system, also in
+  builds made without the `config-file` option. Such builds used `config.cfg`
+  on Linux. Release packages already used `q2config.cfg`. To keep the settings
+  of an own Linux build, rename `config.cfg` in each game folder.
+
 ## [1.13.0] - 2026-12-18
 
 ### Changed

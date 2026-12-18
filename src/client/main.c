@@ -2371,7 +2371,7 @@ static size_t CL_Surface_m(char *buffer, size_t size)
 ===============
 CL_WriteConfig
 
-Writes key bindings and archived cvars to config.cfg
+Writes key bindings and archived cvars to q2config.cfg
 ===============
 */
 static void CL_WriteConfig(void)
