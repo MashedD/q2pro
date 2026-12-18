@@ -774,6 +774,8 @@ typedef struct {
     VkPipeline alias_alpha_pipeline;
     VkPipeline alias_depth_pipeline;
     VkPipeline alias_blend_pipeline;
+    VkPipeline alias_glow_pipeline;         // additive, for glow maps
+    VkPipeline alias_glow_bloom_pipeline;
     VkPipeline alias_shadow_pipeline;
     VkPipeline alias_cel_pipeline;
     VkPipeline alias_line_pipeline;

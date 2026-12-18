@@ -1443,8 +1443,15 @@ bool vk_create_alias_pipeline(VkPipeline *pipeline, bool depth_write,
             (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
              VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT) : 0,
     } };
+    if (pipeline == &vk.alias_glow_pipeline ||
+        pipeline == &vk.alias_glow_bloom_pipeline) {
+        // The colors of model glow maps are premultiplied, add them as is.
+        color_blend_attachment[0].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        color_blend_attachment[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    }
     if (pipeline == &vk.alias_bloom_pipeline ||
-        pipeline == &vk.alias_shell_bloom_pipeline) {
+        pipeline == &vk.alias_shell_bloom_pipeline ||
+        pipeline == &vk.alias_glow_bloom_pipeline) {
         color_blend_attachment[1] = color_blend_attachment[0];
         color_blend_attachment[0].colorWriteMask = 0;
     } else if (pipeline == &vk.alias_pipeline ||

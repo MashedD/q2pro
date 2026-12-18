@@ -844,18 +844,25 @@ static void vk_draw_alias_model(const entity_t *ent, const refdef_t *fd)
             vk_draw_alias_pass(cmd, pipeline, buffers, offsets, model, batch,
                                texture, &push);
         if (skin->texnum2 && skin->texnum2 < MAX_RIMAGES &&
-            vk.alias_blend_pipeline) {
+            vk.alias_glow_pipeline) {
             const vk_texture_t *glow = vk_texture_for_index(skin->texnum2, false);
 
             if (glow) {
                 vk_alias_push_t glow_push = push;
-                // Glowmaps are added untinted, as in the OpenGL renderer.
+                // Glow maps are added untinted and unlit, as in the OpenGL
+                // renderer, so they also show in the dark. Fog only fades
+                // them: the skin below already has its color.
                 Vector4Clear(glow_push.skin_tint);
+                VectorSet(glow_push.color, push.color[3], push.color[3],
+                          push.color[3]);
+                glow_push.shadedir[3] = 0.0f;
                 glow_push.spec_eye[3] = 0.0f;
+                VectorClear(glow_push.fog);
 
                 glow_push.intensity = vk_glowmap_intensity();
-                vk_draw_alias_pass(cmd, vk.drawing_bloom ? vk.alias_bloom_pipeline :
-                                   vk.alias_blend_pipeline, buffers, offsets,
+                vk_draw_alias_pass(cmd, vk.drawing_bloom ?
+                                   vk.alias_glow_bloom_pipeline :
+                                   vk.alias_glow_pipeline, buffers, offsets,
                                    model, batch, glow, &glow_push);
             }
         }

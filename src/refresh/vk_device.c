@@ -1384,6 +1384,16 @@ void vk_destroy_swapchain(void)
         vk.alias_blend_pipeline = VK_NULL_HANDLE;
     }
 
+    if (vk.alias_glow_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.alias_glow_pipeline, NULL);
+        vk.alias_glow_pipeline = VK_NULL_HANDLE;
+    }
+
+    if (vk.alias_glow_bloom_pipeline) {
+        vk.DestroyPipeline(vk.device, vk.alias_glow_bloom_pipeline, NULL);
+        vk.alias_glow_bloom_pipeline = VK_NULL_HANDLE;
+    }
+
     if (vk.alias_shadow_pipeline) {
         vk.DestroyPipeline(vk.device, vk.alias_shadow_pipeline, NULL);
         vk.alias_shadow_pipeline = VK_NULL_HANDLE;
@@ -2317,6 +2327,10 @@ bool vk_create_swapchain(int width, int height)
         !vk_create_alias_pipeline(&vk.alias_blend_pipeline, VK_FALSE, VK_TRUE, VK_TRUE, VK_FALSE, VK_FALSE, VK_CULL_MODE_NONE, VK_POLYGON_MODE_FILL,
                                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_COMPARE_OP_LESS_OR_EQUAL, VK_FALSE, 0.0f, 0.0f, NULL) ||
         !vk_create_alias_pipeline(&vk.alias_bloom_pipeline, VK_FALSE, VK_TRUE, VK_TRUE, VK_FALSE, VK_FALSE, VK_CULL_MODE_NONE, VK_POLYGON_MODE_FILL,
+                                  VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_COMPARE_OP_LESS_OR_EQUAL, VK_FALSE, 0.0f, 0.0f, NULL) ||
+        !vk_create_alias_pipeline(&vk.alias_glow_pipeline, VK_FALSE, VK_TRUE, VK_TRUE, VK_FALSE, VK_FALSE, VK_CULL_MODE_NONE, VK_POLYGON_MODE_FILL,
+                                  VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_COMPARE_OP_LESS_OR_EQUAL, VK_FALSE, 0.0f, 0.0f, NULL) ||
+        !vk_create_alias_pipeline(&vk.alias_glow_bloom_pipeline, VK_FALSE, VK_TRUE, VK_TRUE, VK_FALSE, VK_FALSE, VK_CULL_MODE_NONE, VK_POLYGON_MODE_FILL,
                                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_COMPARE_OP_LESS_OR_EQUAL, VK_FALSE, 0.0f, 0.0f, NULL) ||
         // The projection flips the models' winding, so their front faces
         // are the ones Vulkan calls back faces (see alias_cel_pipeline).
