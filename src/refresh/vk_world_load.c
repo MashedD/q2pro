@@ -942,7 +942,13 @@ static void vk_build_surface_lights(const bsp_t *bsp,
             bool has_glow = face->texinfo->image &&
                 face->texinfo->image->texnum2 > 0 &&
                 face->texinfo->image->texnum2 < MAX_RIMAGES;
-            vk_surface_light_texture_color(name, has_glow,
+            char source[MAX_QPATH];
+            if (!face->texinfo->image ||
+                IMG_SourceName(face->texinfo->image, source,
+                               sizeof(source)) >= sizeof(source) ||
+                !face->texinfo->image->in_set)
+                Q_strlcpy(source, name, sizeof(source));
+            vk_surface_light_texture_color(source, has_glow,
                                            color_cache[color_index].color);
             color_count++;
         }

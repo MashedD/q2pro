@@ -1733,6 +1733,15 @@ r_texture_overrides::
      - 16 — wall textures
      - 32 — sky textures
 
+r_texture_set::
+    Name of the texture set to use for walls and model skins. Files of the
+    set ‘woolf’ are found under `sets/woolf/` by their usual names, for
+    example `sets/woolf/textures/e1u1/metal1_1.png`, together with their glow
+    and material maps. Textures that the set doesn't have are loaded as
+    usual. It can be changed while playing, for example with
+    `bind t "toggle r_texture_set none woolf other"`, and needs
+    ‘r_override_textures’. Default value is "none" (the usual textures).
+
 .MD2 model overrides
 ********************
 When Q2PRO attempts to load an alias model from disk, it determines actual

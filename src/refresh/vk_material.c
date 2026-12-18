@@ -253,11 +253,14 @@ static byte *load_material(const image_t *image, int *w, int *h)
 {
     static const unsigned paths[] = { FS_PATH_GAME, 0 };
     static const char *const suffixes[] = { "_pbr.png", "_n.png" };
-    char name[MAX_QPATH];
+    char source[MAX_QPATH], name[MAX_QPATH];
+
+    if (IMG_SourceName(image, source, sizeof(source)) >= sizeof(source))
+        return NULL;
 
     for (int i = 0; i < q_countof(paths); i++) {
         for (int j = 0; j < q_countof(suffixes); j++) {
-            COM_StripExtension(name, image->name, sizeof(name));
+            COM_StripExtension(name, source, sizeof(name));
             if (Q_strlcat(name, suffixes[j], sizeof(name)) >= sizeof(name) ||
                 !FS_FileExistsEx(name, paths[i]))
                 continue;

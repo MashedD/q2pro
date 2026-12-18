@@ -1527,6 +1527,7 @@ static int              img_total;
 static cvar_t   *r_override_textures;
 static cvar_t   *r_texture_formats;
 static cvar_t   *r_texture_overrides;
+static cvar_t   *r_texture_set;
 #endif
 
 static cvar_t   *r_glowmaps;
@@ -1833,6 +1834,55 @@ static bool need_override_image(imagetype_t type, imageformat_t fmt)
     return r_texture_overrides->integer & (1 << type);
 }
 
+static size_t texture_set_name(char *buffer, size_t size, const char *name)
+{
+    char path[MAX_QPATH];
+
+    if (Q_concat(path, sizeof(path), "sets/", r_texture_set->string, "/",
+                 name) >= sizeof(path))
+        return size;
+    return FS_NormalizePathBuffer(buffer, path, size);
+}
+
+// Tries to load a wall texture or skin from the texture set in use, which
+// keeps its files under sets/<r_texture_set>/ by their usual names.
+static int load_from_texture_set(image_t *image, imageformat_t fmt, byte **pic)
+{
+    if ((image->type != IT_WALL && image->type != IT_SKIN) ||
+        !r_texture_set->string[0] || !strcmp(r_texture_set->string, "none") ||
+        r_override_textures->integer < 1 ||
+        !(r_texture_overrides->integer & (1 << image->type)))
+        return Q_ERR(ENOENT);
+
+    image_t found = *image;
+    size_t len = texture_set_name(found.name, sizeof(found.name), image->name);
+    if (len >= sizeof(found.name))
+        return Q_ERR(ENOENT);
+    found.baselen = COM_FileExtension(found.name) - found.name;
+
+    int ret = try_other_formats(IM_MAX, &found, pic);
+    if (ret < 0)
+        return ret;
+
+    // The game's own texture says how large this one is in the world. The
+    // set brings the size of textures that the game doesn't have.
+    if (fmt <= IM_WAL && ret > IM_WAL) {
+        get_image_dimensions(fmt, &found);
+        memcpy(image->name + image->baselen + 1, img_loaders[fmt].ext, 4);
+        image->width = found.width;
+        image->height = found.height;
+        get_image_dimensions(fmt, image);
+        found.width = image->width;
+        found.height = image->height;
+    }
+
+    memcpy(found.name, image->name, sizeof(found.name));
+    found.baselen = image->baselen;
+    found.in_set = true;
+    *image = found;
+    return ret;
+}
+
 #endif // USE_PNG || USE_JPG || USE_TGA
 
 static void print_error(const char *name, imageflags_t flags, int err)
@@ -1921,6 +1971,17 @@ static int load_image_data(image_t *image, imageformat_t fmt, bool need_dimensio
     return ret;
 }
 
+// The name under which the files that belong to an image are found, such as
+// its glow map. Those of another texture set would not fit it.
+size_t IMG_SourceName(const image_t *image, char *buffer, size_t size)
+{
+#if USE_PNG || USE_JPG || USE_TGA
+    if (image->in_set)
+        return texture_set_name(buffer, size, image->name);
+#endif
+    return Q_strlcpy(buffer, image->name, size);
+}
+
 byte *IMG_LoadPixels(const char *name, int *width, int *height)
 {
     image_t image = { .type = IT_WALL };
@@ -1997,7 +2058,10 @@ static void check_for_glow_map(image_t *image)
         .flags = IF_TURBULENT,  // avoid post-processing
     };
 
-    COM_StripExtension(temporary.name, image->name, sizeof(temporary.name));
+    char source[MAX_QPATH];
+    if (IMG_SourceName(image, source, sizeof(source)) >= sizeof(source))
+        return;
+    COM_StripExtension(temporary.name, source, sizeof(temporary.name));
     len = Q_strlcat(temporary.name, "_glow.pcx", sizeof(temporary.name));
     if (len >= sizeof(temporary.name))
         return;
@@ -2094,7 +2158,11 @@ static image_t *find_or_load_image(const char *name, size_t len,
         else
             ret = try_image_format(fmt, image, &pic);
     } else {
-        ret = load_image_data(image, fmt, true, &pic);
+#if USE_PNG || USE_JPG || USE_TGA
+        ret = load_from_texture_set(image, fmt, &pic);
+        if (ret < 0)
+#endif
+            ret = load_image_data(image, fmt, true, &pic);
     }
 
     if (ret < 0) {
@@ -2383,6 +2451,7 @@ void IMG_Init(void)
     r_texture_formats->changed = r_texture_formats_changed;
     r_texture_formats_changed(r_texture_formats);
     r_texture_overrides = Cvar_Get("r_texture_overrides", "-1", CVAR_FILES);
+    r_texture_set = Cvar_Get("r_texture_set", "none", CVAR_ARCHIVE | CVAR_FILES);
 
 #if USE_JPG
     r_screenshot_format = Cvar_Get("gl_screenshot_format", "jpg", 0);
