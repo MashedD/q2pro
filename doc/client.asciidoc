@@ -2078,11 +2078,12 @@ ui_pingrate::
     on ‘rate’ client variable.
 
 ui_live_opacity::
-    Opacity of the background of menus whose changes are visible in the game,
-    such as Video, Effects, Screen and Crosshair Setup (marked with ‘style
-    --live’ in the menu file). Below 1, the game keeps drawing behind these
-    menus while connected, so changed settings can be seen at once. Outside
-    a game they look as before. Default value is 1 (opaque, as before).
+    Opacity of the background of menus. Below 1, the game keeps drawing behind
+    them while connected, so changed settings can be seen at once. Outside a
+    game they look as before. Player Setup and the skin browser always stay
+    opaque, and menus with a see-through background of their own keep it. A
+    menu with ‘style --no-live’ in the menu file is left out. Default value
+    is 1 (opaque).
 
 ui_hide_bots::
     Hides the `WallFly[BZZZ]` and `q2stats[BZZZ]` bots from server browser player

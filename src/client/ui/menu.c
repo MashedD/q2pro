@@ -429,13 +429,13 @@ static void Field_Draw(menuField_t *f)
                       f->generic.uiFlags | UI_RIGHT | UI_ALTCOLOR, f->generic.name);
 
         R_DrawFill32(f->generic.x + RCOLUMN_OFFSET, f->generic.y - 1,
-                     f->field.visibleChars * CONCHAR_WIDTH, CONCHAR_HEIGHT + 2, color);
+                     f->field.visibleChars * CONCHAR_WIDTH, CONCHAR_HEIGHT + 2, UI_FillColor(color));
 
         IF_Draw(&f->field, f->generic.x + RCOLUMN_OFFSET, f->generic.y,
                 flags, uis.fontHandle);
     } else {
         R_DrawFill32(f->generic.rect.x, f->generic.rect.y - 1,
-                     f->generic.rect.width, CONCHAR_HEIGHT + 2, color);
+                     f->generic.rect.width, CONCHAR_HEIGHT + 2, UI_FillColor(color));
 
         IF_Draw(&f->field, f->generic.rect.x, f->generic.rect.y,
                 flags, uis.fontHandle);
@@ -1379,7 +1379,7 @@ static void MenuList_Draw(menuList_t *l)
                 }
             }
             R_DrawFill32(xx, y, l->columns[j].width - 1,
-                         MLIST_SPACING - 1, color);
+                         MLIST_SPACING - 1, UI_FillColor(color));
 
             if (l->columns[j].name) {
                 MenuList_DrawString(xx, y, flags,
@@ -1398,7 +1398,7 @@ static void MenuList_Draw(menuList_t *l)
         // draw scrollbar background
         R_DrawFill32(x + width - MLIST_SCROLLBAR_WIDTH, yy,
                      MLIST_SCROLLBAR_WIDTH - 1, barHeight,
-                     uis.color.normal.u32);
+                     UI_FillColor(uis.color.normal.u32));
 
         if (l->numItems > l->maxItems) {
             pageFrac = (float)l->maxItems / l->numItems;
@@ -1431,7 +1431,7 @@ static void MenuList_Draw(menuList_t *l)
             }
         }
         R_DrawFill32(xx, y, l->columns[j].width - 1,
-                     height, color);
+                     height, UI_FillColor(color));
 
         xx += l->columns[j].width;
     }

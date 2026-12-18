@@ -309,6 +309,25 @@ bool UI_CursorInRect(const vrect_t *rect)
     return true;
 }
 
+// Text needs a shadow to be readable with the game behind it.
+static int UI_TextFlags(int flags)
+{
+    if (uis.activeMenu && UI_IsLiveMenu(uis.activeMenu))
+        flags |= UI_DROPSHADOW;
+    return flags;
+}
+
+// Opaque fields and lists would hide the game behind a live menu. Colors that
+// are see-through already stay as they are.
+uint32_t UI_FillColor(uint32_t u32)
+{
+    color_t color = { .u32 = u32 };
+
+    if (color.u8[3] == 255 && uis.activeMenu && UI_IsLiveMenu(uis.activeMenu))
+        color.u8[3] *= Cvar_ClampValue(ui_live_opacity, 0, 1);
+    return color.u32;
+}
+
 void UI_DrawString(int x, int y, int flags, const char *string)
 {
     if ((flags & UI_CENTER) == UI_CENTER) {
@@ -317,12 +336,12 @@ void UI_DrawString(int x, int y, int flags, const char *string)
         x -= strlen(string) * CONCHAR_WIDTH;
     }
 
-    R_DrawString(x, y, flags, MAX_STRING_CHARS, string, uis.fontHandle);
+    R_DrawString(x, y, UI_TextFlags(flags), MAX_STRING_CHARS, string, uis.fontHandle);
 }
 
 void UI_DrawChar(int x, int y, int flags, int ch)
 {
-    R_DrawChar(x, y, flags, ch, uis.fontHandle);
+    R_DrawChar(x, y, UI_TextFlags(flags), ch, uis.fontHandle);
 }
 
 void UI_StringDimensions(vrect_t *rc, int flags, const char *string)
