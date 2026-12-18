@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-18
+
 ### Fixed
 
 - `r_texture_set original` leaves skins alone. Packages that replace items
@@ -617,7 +619,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/MashedD/q2pro/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/MashedD/q2pro/compare/v1.10.6...v1.11.0
 [1.10.6]: https://github.com/MashedD/q2pro/compare/v1.10.5...v1.10.6
 [1.10.5]: https://github.com/MashedD/q2pro/compare/v1.10.4...v1.10.5
