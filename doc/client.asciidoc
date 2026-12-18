@@ -1737,9 +1737,11 @@ r_texture_set::
     Name of the texture set to use for walls and model skins. Files of the
     set ‘woolf’ are found under `sets/woolf/` by their usual names, for
     example `sets/woolf/textures/e1u1/metal1_1.png`, together with their glow
-    and material maps. Textures that the set doesn't have are loaded as
-    usual. It can be changed while playing, for example with
-    `bind t "toggle r_texture_set none woolf other"`, and needs
+    and material maps. Up to 8 sets can be given, separated by commas:
+    ‘woolf,tosher’ takes from the second what the first doesn't have.
+    Textures that no set has are loaded as usual. It can be changed while
+    playing, for example with
+    `bind t "toggle r_texture_set none woolf,tosher tosher"`, and needs
     ‘r_override_textures’. Default value is "none" (the usual textures).
     The name "original" stands for the 8-bit textures of the game, without
     replacements, glow maps and material maps from files. Textures that only

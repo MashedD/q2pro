@@ -946,7 +946,7 @@ static void vk_build_surface_lights(const bsp_t *bsp,
             if (!face->texinfo->image ||
                 IMG_SourceName(face->texinfo->image, source,
                                sizeof(source)) >= sizeof(source) ||
-                !face->texinfo->image->in_set)
+                !face->texinfo->image->texture_set)
                 Q_strlcpy(source, name, sizeof(source));
             vk_surface_light_texture_color(source, has_glow,
                                            color_cache[color_index].color);
