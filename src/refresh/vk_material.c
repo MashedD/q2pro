@@ -1,23 +1,25 @@
-// Material maps made from the world's own textures (vk_rt_materials 2).
+// Material maps of wall textures (vk_rt_materials).
 //
-// The ray tracing shader lights the relief of a surface from its material
-// map, textures/<name>_n.png: a tangent space normal in RGB and a shift of
-// roughness in alpha. No maps come with the game. Without one the shader
-// guesses the relief from how the brightness of the texture changes from
-// pixel to pixel on screen, which depends on the distance and angle of
-// view: it fades in the distance and crawls as the camera moves. A map
-// made once from the texture's texels stays on the surface like the
-// texture itself, and is mipmapped with it.
+// The shaders light the relief of a surface from its material map: the X and
+// Y of a tangent space normal in red and green, roughness in blue and how
+// metallic it is in alpha, as in <name>_pbr.png. The older <name>_n.png, with
+// a whole normal in RGB and a shift of roughness in alpha, is turned into
+// that when loaded.
 //
-// The maps are made as tools/make-pbr-materials.py makes them: height is
-// brightness with broad shading taken out, so that painted light and
-// shadow do not turn into slopes, and roughness follows how busy and how
-// bright a spot is. It is a guess, not hand-made relief.
+// No maps come with the game. Without one the ray tracing shader guesses the
+// relief from how the brightness of the texture changes from pixel to pixel
+// on screen, which depends on the distance and angle of view: it fades in
+// the distance and crawls as the camera moves. A map made once from the
+// texture's texels stays on the surface like the texture itself, and is
+// mipmapped with it.
+//
+// With 2 they are made from the texture, as tools/make-pbr-materials.py
+// does: height is brightness with broad shading taken out, so that painted
+// light and shadow do not turn into slopes, and roughness follows how busy
+// and how bright a spot is. It is a guess, not hand-made relief.
 
 #include "vk_local.h"
 #include "common/files.h"
-
-#if USE_VULKAN_RAYTRACING
 
 // the largest side of a map; larger textures are averaged down first
 #define MATERIAL_MAX_SIZE   512
@@ -195,42 +197,124 @@ static byte *make_material(const byte *pic, int width, int height,
     return out;
 }
 
+// Roughness that a relative map of this texture shifts.
+static float base_roughness(const image_t *image)
+{
+#if USE_VULKAN_RAYTRACING
+    if (image->type == IT_WALL) {
+        float reflect, roughness;
+        vk_rt_material_values(image->name, &reflect, &roughness);
+        // the shader gets it in four bits
+        return (int)(roughness * 15.0f + 0.5f) / 15.0f;
+    }
+#endif
+    return 0.6f;
+}
+
+// Turns a map with a whole normal in RGB and a shift of roughness in alpha,
+// such as textures/<name>_n.png and the maps made here, into the layout the
+// shaders read: the normal's X and Y, roughness and how metallic it is.
+static void convert_relative_map(byte *map, int count, float roughness)
+{
+    for (int i = 0; i < count; i++, map += 4) {
+        vec3_t normal;
+        for (int j = 0; j < 3; j++)
+            normal[j] = map[j] / 255.0f * 2.0f - 1.0f;
+        if (VectorNormalize(normal) > 0.0f) {
+            map[0] = Q_rint((normal[0] * 0.5f + 0.5f) * 255.0f);
+            map[1] = Q_rint((normal[1] * 0.5f + 0.5f) * 255.0f);
+        }
+        map[2] = Q_rint(Q_clipf(roughness + (map[3] / 255.0f - 0.5f) * 0.8f,
+                                0.04f, 1.0f) * 255.0f);
+        map[3] = 0;
+    }
+}
+
+// Loads the material map that comes with a texture. One next to the game
+// in use wins over one of the base game, whichever kind they are, because
+// it was made for the texture that the game replaces.
+static byte *load_material(const image_t *image, int *w, int *h)
+{
+    static const unsigned paths[] = { FS_PATH_GAME, 0 };
+    static const char *const suffixes[] = { "_pbr.png", "_n.png" };
+    char name[MAX_QPATH];
+
+    for (int i = 0; i < q_countof(paths); i++) {
+        for (int j = 0; j < q_countof(suffixes); j++) {
+            COM_StripExtension(name, image->name, sizeof(name));
+            if (Q_strlcat(name, suffixes[j], sizeof(name)) >= sizeof(name) ||
+                !FS_FileExistsEx(name, paths[i]))
+                continue;
+            byte *map = IMG_LoadPixels(name, w, h);
+            if (!map)
+                continue;
+            if (j == 1)
+                convert_relative_map(map, *w * *h, base_roughness(image));
+            return map;
+        }
+    }
+
+    return NULL;
+}
+
+// 0 for no material map, 1 for one from a file, 2 to make one if needed.
+static int material_mode(const image_t *image)
+{
+    if (image->flags & IF_TURBULENT)
+        return 0;
+#if USE_VULKAN_RAYTRACING
+    if (image->type == IT_WALL && vk.raytracing_active)
+        return vk_rt_materials ? vk_rt_materials->integer : 0;
+#endif
+    return 0;
+}
+
 /*
 vk_make_material_map
 
-Makes the material map of world texture index from its pixels, as they
-are loaded and before gamma, if vk_rt_materials is 2. A map loaded from
-textures/<name>_n.png is used before it.
+Loads the material map of texture index, <name>_pbr.png or <name>_n.png, or
+makes one from its pixels, as they are loaded and before gamma, if
+vk_rt_materials is 2.
 */
 void vk_make_material_map(const image_t *image, unsigned index,
                           const byte *pic)
 {
     if (index >= MAX_RIMAGES)
         return;
-    vk_destroy_texture_resource(&vk.material_generated[index]);
+    vk_texture_t *texture = &vk.materials[index];
+    vk_destroy_texture_resource(texture);
 
-    if (!vk_rt_materials || vk_rt_materials->integer != 2 ||
-        !vk.raytracing_active || image->type != IT_WALL ||
-        (image->flags & (IF_TURBULENT | IF_MATERIAL)) ||
-        image->upload_width < 8 || image->upload_height < 8)
-        return;
-
-    // one of the texture's own is loaded instead (vk_register_material_map)
-    char name[MAX_QPATH];
-    COM_StripExtension(name, image->name, sizeof(name));
-    if (Q_strlcat(name, "_n.png", sizeof(name)) < sizeof(name) &&
-        FS_FileExists(name))
+    int mode = material_mode(image);
+    if (mode < 1)
         return;
 
     int w, h;
-    byte *map = make_material(pic, image->upload_width,
-                              image->upload_height, &w, &h);
-    vk_texture_t *texture = &vk.material_generated[index];
+    byte *loaded = load_material(image, &w, &h);
+    byte *map = loaded;
+    if (!map) {
+        if (mode != 2 || image->upload_width < 8 || image->upload_height < 8)
+            return;
+        map = make_material(pic, image->upload_width, image->upload_height,
+                            &w, &h);
+        convert_relative_map(map, w * h, base_roughness(image));
+    }
+
     if (vk_upload_texture_data(texture, w, h, map, true))
         vk_update_texture_descriptor_with_sampler(texture, vk.sampler);
     else
         vk_destroy_texture_resource(texture);
-    Z_Free(map);
+
+    if (loaded)
+        IMG_FreePixels(loaded);
+    else
+        Z_Free(map);
 }
 
-#endif // USE_VULKAN_RAYTRACING
+// The set to bind for texture texnum: its material map, or the default one
+// that tells the shaders there is none.
+VkDescriptorSet vk_material_descriptor(unsigned texnum)
+{
+    if (texnum < MAX_RIMAGES && vk.materials[texnum].descriptor_set)
+        return vk.materials[texnum].descriptor_set;
+    return vk.material_default_texture.descriptor_set;
+}

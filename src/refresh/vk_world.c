@@ -33,16 +33,7 @@ static void vk_bind_world_material(VkCommandBuffer cmd, bool ray_pixel,
     if (!ray_pixel)
         return;
 
-    const vk_texture_t *map = NULL;
-    if (texnum < MAX_RIMAGES && vk.material_texnum[texnum])
-        map = vk_texture_for_index(vk.material_texnum[texnum], false);
-#if USE_VULKAN_RAYTRACING
-    else if (texnum < MAX_RIMAGES &&
-             vk.material_generated[texnum].descriptor_set)
-        map = &vk.material_generated[texnum];
-#endif
-    VkDescriptorSet set = map && map->descriptor_set ? map->descriptor_set :
-        vk.material_default_texture.descriptor_set;
+    VkDescriptorSet set = vk_material_descriptor(texnum);
     if (set)
         vk_bind_pixel_world_descriptor(cmd, 4, set);
 }
@@ -860,27 +851,6 @@ static float vk_world_emissive_flicker_factor(const mface_t *face,
 }
 
 #if USE_VULKAN_RAYTRACING
-static void vk_world_material(const mface_t *face, float *reflect,
-                              float *roughness)
-{
-    *reflect = 1.0f;
-    *roughness = 0.5f;
-    if (!vk.world.rt_material_file_loaded)
-        return;
-    const vk_rt_material_rule_t *rule = face && face->texinfo ?
-        vk_rt_material_rule(face->texinfo->name) : NULL;
-    if (rule) {
-        *reflect = rule->reflect;
-        *roughness = rule->roughness;
-    } else {
-        // Keep SSR useful on maps whose floor textures are not present in
-        // the optional allowlist.  The shader's normal mask rejects walls;
-        // liquids and other translucent faces are excluded separately.
-        *reflect = 0.514f;
-        *roughness = 0.70f;
-    }
-}
-
 static float vk_world_pack_material(float reflect, float roughness,
                                     float skylight, float environment,
                                     float sunlight, float emissive_halo)
@@ -1072,7 +1042,8 @@ static void vk_world_rt_params(float *params, bool pixel_world,
                                           shadow_fringe, light_ripples);
     int requested_debug = vk_rt_debug ? vk_rt_debug->integer : 0;
     float material_reflect, material_roughness;
-    vk_world_material(face, &material_reflect, &material_roughness);
+    vk_rt_material_values(face && face->texinfo ? face->texinfo->name : NULL,
+                          &material_reflect, &material_roughness);
     if (face && (face->drawflags & (SURF_TRANS_MASK | SURF_WARP))) {
         material_reflect = 0.0f;
         sunlight = 0.0f;

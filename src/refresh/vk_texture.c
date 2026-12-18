@@ -66,10 +66,6 @@ static void vk_resample_texture(const byte *in, int inwidth, int inheight,
 static void vk_color_transform_texture(byte *pic, int width, int height,
                                        imagetype_t type, imageflags_t flags)
 {
-    // Material maps hold normals and roughness, not colors.
-    if (flags & IF_MATERIAL)
-        return;
-
     bool world = type == IT_WALL && !(flags & IF_TURBULENT);
     bool invert = world && vk_invert && vk_invert->integer;
     bool software_gamma = !(r_config.flags & QVF_GAMMARAMP);
@@ -310,8 +306,7 @@ static VkSampler vk_sampler_for_image(const image_t *image)
             return vk.nearest_sampler ? vk.nearest_sampler : vk.sampler;
     }
 
-    if (image->type == IT_WALL || image->type == IT_SKIN ||
-        (image->flags & IF_MATERIAL))
+    if (image->type == IT_WALL || image->type == IT_SKIN)
         return vk.sampler;
 
     return vk.postprocess_sampler ? vk.postprocess_sampler : vk.sampler;
@@ -333,10 +328,8 @@ static void vk_update_texture_descriptors(void)
         VkSampler sampler = i < (uint32_t)r_numImages ?
             vk_sampler_for_image(&r_images[i]) : vk.sampler;
         vk_update_texture_descriptor_with_sampler(&vk.textures[i], sampler);
-#if USE_VULKAN_RAYTRACING
-        vk_update_texture_descriptor_with_sampler(&vk.material_generated[i],
+        vk_update_texture_descriptor_with_sampler(&vk.materials[i],
                                                   vk.sampler);
-#endif
     }
 
     vk_update_texture_descriptor_with_sampler(&vk.raw_texture,
@@ -673,11 +666,9 @@ bool vk_upload_texture(image_t *image, byte *pic)
     uint32_t scaled_height = height;
     byte *scaled = pic;
 
-#if USE_VULKAN_RAYTRACING
     // from the texels as loaded, before gamma and upscaling
     if (ptr >= first && ptr < last)
         vk_make_material_map(image, index, pic);
-#endif
     vk_color_transform_texture(pic, width, height, image->type, image->flags);
 
     int upscale_level = vk_upscale_level(width, height, image->type, image->flags);
@@ -726,7 +717,7 @@ bool vk_upload_texture(image_t *image, byte *pic)
     image->upload_height = scaled_height;
 
     bool mipmaps = image->type == IT_WALL || image->type == IT_SKIN ||
-                   (image->flags & IF_MATERIAL) || upscale_level != 0;
+                   upscale_level != 0;
     bool ok = vk_upload_texture_data(texture, scaled_width, scaled_height, scaled,
                                      mipmaps);
     if (scaled != pic)
@@ -785,10 +776,8 @@ void vk_destroy_texture(image_t *image)
         vk_destroy_texture_resource(&vk.textures[index]);
     if (index2 && index2 < MAX_RIMAGES && index2 != index)
         vk_destroy_texture_resource(&vk.textures[index2]);
-#if USE_VULKAN_RAYTRACING
     if (index && index < MAX_RIMAGES)
-        vk_destroy_texture_resource(&vk.material_generated[index]);
-#endif
+        vk_destroy_texture_resource(&vk.materials[index]);
     image->texnum = image->texnum2 = 0;
 }
 
@@ -1109,11 +1098,11 @@ bool vk_create_shockwave_texture(void)
     return true;
 }
 
-// Bound for world textures without a material map: a normal with zero
-// length tells the ray tracing shader that there is none.
+// Bound for textures without a material map: a normal of X and Y -1, which
+// can't be, tells the shaders that there is none.
 bool vk_create_material_default_texture(void)
 {
-    uint32_t pixel = MakeColor(128, 128, 0, 128);
+    uint32_t pixel = MakeColor(0, 0, 0, 0);
 
     if (!vk_upload_texture_data(&vk.material_default_texture, 1, 1, &pixel,
                                 false))

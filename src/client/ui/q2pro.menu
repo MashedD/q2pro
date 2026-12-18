@@ -196,7 +196,7 @@ begin rt_materials
         "specular highlights" vk_rt_specular 0 1 0.05
     range --status "Cool sheen on reflective materials" \
         "environment sheen" vk_rt_environment 0 1 0.05
-    values --status "Relief and roughness from textures/<name>_n.png maps, or made from textures without one; reloads textures" \
+    values --status "Relief, roughness and metal from _pbr.png or _n.png maps, or made from textures without one; reloads textures" \
         "material maps" vk_rt_materials off files "files or made"
 end
 

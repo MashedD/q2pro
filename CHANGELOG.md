@@ -6,6 +6,12 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Material maps can hold roughness and metal for each pixel:
+  `<texture>_pbr.png`, with the normal in red and green, roughness in blue
+  and metal in alpha. The existing `_n.png` maps keep working.
+
 ### Fixed
 
 - The relief of material maps (`vk_rt_materials`) was inverted: bumps were

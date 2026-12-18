@@ -881,13 +881,9 @@ typedef struct {
     vk_texture_t beam_texture;
     vk_texture_t shockwave_texture;
     vk_texture_t material_default_texture;
-    // material map texture for each world texture, 0 when it has none
-    uint16_t material_texnum[MAX_RIMAGES];
-#if USE_VULKAN_RAYTRACING
-    // material maps made from the world textures (vk_rt_materials 2), for
-    // those without one of their own
-    vk_texture_t material_generated[MAX_RIMAGES];
-#endif
+    // material map of each wall texture (vk_rt_materials), from its own
+    // file or made from it
+    vk_texture_t materials[MAX_RIMAGES];
     vk_texture_t impact_texture;
     vk_mesh_t skybox;
     vk_mesh_t sprite_quad;
@@ -1274,6 +1270,7 @@ bool vk_build_world_tlas(void);
 bool vk_world_face_is_inline(const bsp_t *bsp, const mface_t *face);
 const vk_rt_material_rule_t *vk_rt_material_rule(const char *name);
 void vk_load_rt_materials(void);
+void vk_rt_material_values(const char *name, float *reflect, float *roughness);
 void vk_probe_raytracing(void);
 void vk_rt_prefix_error(const char *stage);
 void vk_update_rt_ao_descriptor(void);
@@ -1303,6 +1300,11 @@ void vk_destroy_acceleration_structure(vk_acceleration_structure_t *as);
 void vk_draw_snow_cover(const refdef_t *fd);
 void vk_free_snow_cover(void);
 
+// vk_material.c
+void vk_make_material_map(const image_t *image, unsigned index,
+                          const byte *pic);
+VkDescriptorSet vk_material_descriptor(unsigned texnum);
+
 // vk_texture.c
 VkSampler vk_sampler_for_pic_flags(imageflags_t flags);
 bool vk_create_beam_texture(void);
@@ -1316,10 +1318,6 @@ bool vk_create_sampler(VkSampler *sampler);
 bool vk_create_shell_texture(void);
 bool vk_create_shockwave_texture(void);
 bool vk_create_material_default_texture(void);
-#if USE_VULKAN_RAYTRACING
-void vk_make_material_map(const image_t *image, unsigned index,
-                          const byte *pic);
-#endif
 bool vk_create_sky_sampler(VkSampler *sampler);
 bool vk_upload_cubemap(image_t *image, const byte *pic);
 bool vk_upload_texture(image_t *image, byte *pic);
