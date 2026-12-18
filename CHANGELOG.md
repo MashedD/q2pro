@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-18
+
 ### Added
 
 - `r_sky_set` switches between sets of skies while playing, apart from
@@ -624,7 +626,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/MashedD/q2pro/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/MashedD/q2pro/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/MashedD/q2pro/compare/v1.10.6...v1.11.0
 [1.10.6]: https://github.com/MashedD/q2pro/compare/v1.10.5...v1.10.6
