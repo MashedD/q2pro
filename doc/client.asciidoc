@@ -1741,6 +1741,9 @@ r_texture_set::
     usual. It can be changed while playing, for example with
     `bind t "toggle r_texture_set none woolf other"`, and needs
     ‘r_override_textures’. Default value is "none" (the usual textures).
+    The name "original" stands for the 8-bit textures of the game, without
+    replacements, glow maps and material maps from files. Textures that only
+    exist in another format are still loaded.
 
 .MD2 model overrides
 ********************

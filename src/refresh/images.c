@@ -1825,8 +1825,17 @@ static void r_texture_formats_changed(cvar_t *self)
     }
 }
 
+// The texture set "original" is the 8-bit walls and skins without overrides.
+static bool original_textures(imagetype_t type)
+{
+    return (type == IT_WALL || type == IT_SKIN) &&
+        !strcmp(r_texture_set->string, "original");
+}
+
 static bool need_override_image(imagetype_t type, imageformat_t fmt)
 {
+    if (original_textures(type))
+        return false;
     if (r_override_textures->integer < 1)
         return false;
     if (r_override_textures->integer == 1 && fmt > IM_WAL)
@@ -1850,6 +1859,7 @@ static int load_from_texture_set(image_t *image, imageformat_t fmt, byte **pic)
 {
     if ((image->type != IT_WALL && image->type != IT_SKIN) ||
         !r_texture_set->string[0] || !strcmp(r_texture_set->string, "none") ||
+        original_textures(image->type) ||
         r_override_textures->integer < 1 ||
         !(r_texture_overrides->integer & (1 << image->type)))
         return Q_ERR(ENOENT);
@@ -1972,12 +1982,17 @@ static int load_image_data(image_t *image, imageformat_t fmt, bool need_dimensio
 }
 
 // The name under which the files that belong to an image are found, such as
-// its glow map. Those of another texture set would not fit it.
+// its glow map. Those of another texture set would not fit it. The original
+// 8-bit textures have none: the result is size, as if the name didn't fit.
 size_t IMG_SourceName(const image_t *image, char *buffer, size_t size)
 {
 #if USE_PNG || USE_JPG || USE_TGA
     if (image->in_set)
         return texture_set_name(buffer, size, image->name);
+    const char *ext = image->name + image->baselen + 1;
+    if (original_textures(image->type) &&
+        (!Q_stricmp(ext, "wal") || !Q_stricmp(ext, "pcx")))
+        return size;
 #endif
     return Q_strlcpy(buffer, image->name, size);
 }
