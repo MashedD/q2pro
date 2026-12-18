@@ -626,6 +626,10 @@ static void Parse_Background(menuFrameWork_t *menu)
         menu->image = R_RegisterPic(s);
         menu->transparent = R_GetPicSize(NULL, NULL, menu->image);
     }
+
+    // the game shows through this one already
+    if (menu->transparent)
+        menu->live = false;
 }
 
 static void Parse_Style(menuFrameWork_t *menu)
@@ -636,6 +640,7 @@ static void Parse_Style(menuFrameWork_t *menu)
         { "t", "transparent" },
         { "T", "no-transparent" },
         { "l", "live" },
+        { "L", "no-live" },
         { NULL }
     };
     int c;
@@ -656,6 +661,9 @@ static void Parse_Style(menuFrameWork_t *menu)
             break;
         case 'l':
             menu->live = true;
+            break;
+        case 'L':
+            menu->live = false;
             break;
         default:
             return;
@@ -823,6 +831,7 @@ static bool Parse_File(const char *path, int depth)
                     menu->image = uis.backgroundHandle;
                     menu->color.u32 = uis.color.background.u32;
                     menu->transparent = uis.transparent;
+                    menu->live = true;
                 } else if (!strcmp(cmd, "include")) {
                     char *s = Cmd_Argv(1);
                     if (!*s) {

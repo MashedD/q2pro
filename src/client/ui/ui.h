@@ -100,7 +100,7 @@ typedef struct menuFrameWork_s {
     bool compact;
     bool transparent;
     bool keywait;
-    bool live;      // changes show in the game, see ui_live_opacity
+    bool live;      // the game shows through, see ui_live_opacity
 
     qhandle_t image;
     color_t color;
@@ -342,6 +342,7 @@ bool        UI_CursorInRect(const vrect_t *rect);
 void        *UI_FormatColumns(int extrasize, ...) q_sentinel;
 char        *UI_GetColumn(char *s, int n);
 void        UI_DrawString(int x, int y, int flags, const char *string);
+uint32_t    UI_FillColor(uint32_t u32);
 void        UI_DrawChar(int x, int y, int flags, int ch);
 void        UI_DrawRect8(const vrect_t *rect, int border, int c);
 //void        UI_DrawRect32(const vrect_t *rect, int border, uint32_t color);

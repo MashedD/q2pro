@@ -6,6 +6,13 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `ui_live_opacity` ("menu opacity") works in all menus, with the server and
+  demo browsers, instead of only those for graphics. Player Setup and the
+  skin browser stay opaque. Text has a shadow when the game shows through.
+  `style --no-live` in a menu file leaves a menu out.
+
 ## [1.12.0] - 2026-12-18
 
 ### Added
