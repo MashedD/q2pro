@@ -564,6 +564,8 @@ void SV_BuildClientFrame(client_t *client)
     // this is the frame we are creating
     frame = &client->frames[client->framenum & UPDATE_MASK];
     frame->number = client->framenum;
+    frame->interval = 0; // not eligible as a shot clock until actually submitted
+    frame->simulation = (unsigned)sv.framenum * SV_FRAMETIME;
     frame->sentTime = com_eventTime; // save it for ping calc later
     frame->latency = -1; // not yet acked
 

@@ -36,6 +36,9 @@ void SV_ClientReset(client_t *client)
     client->suppress_count = 0;
     client->next_entity = 0;
     memset(&client->lastcmd, 0, sizeof(client->lastcmd));
+    memset(&client->input, 0, sizeof(client->input));
+    memset(client->frames, 0, sizeof(client->frames));
+    memset(&client->last_snapshot, 0, sizeof(client->last_snapshot));
 }
 
 static void set_frame_time(void)

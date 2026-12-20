@@ -23,6 +23,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "shared/list.h"
 #include "shared/game.h"
 #include "shared/gameext.h"
+#include "shared/q2competitive.h"
 
 #include "common/bsp.h"
 #include "common/cmd.h"
@@ -112,6 +113,7 @@ typedef struct {
     int         areabytes;
     byte        areabits[MAX_MAP_AREA_BYTES];  // portalarea visibility bits
     unsigned    sentTime;                   // for ping calculations
+    unsigned    submitted, simulation, interval; // validated shot timing
     int         latency;
 } client_frame_t;
 
@@ -161,6 +163,8 @@ typedef struct {
 
     int         framenum;
     unsigned    frameresidual;
+    unsigned    packet_time;
+    bool        in_command;
 
     char        mapcmd[MAX_QPATH];          // ie: *intro.cin+base
 
@@ -294,6 +298,7 @@ typedef struct client_s {
     unsigned        lastactivity;   // svs.realtime when user activity was last seen
     int             lastframe;      // for delta compression
     usercmd_t       lastcmd;        // for filling in big drops
+    q2c_input_t     input;          // valid only during the ClientThink callback
     int             command_msec;   // every seconds this is reset, if user
                                     // commands exhaust it, assume time cheating
     int             num_moves;      // reset every 10 seconds
@@ -307,6 +312,11 @@ typedef struct client_s {
     // frame encoding
     client_frame_t  frames[UPDATE_BACKUP];    // updates can be delta'd from here
     unsigned        frames_sent, frames_acked, frames_nodelta;
+    struct {
+        int         number;
+        unsigned    interval;
+        bool        pending;    // not completely sent yet
+    } last_snapshot;
     int             framenum;
 #if USE_FPS
     int             framediv;
@@ -871,6 +881,11 @@ int SV_AreaEdicts(const vec3_t mins, const vec3_t maxs, edict_t **list, int maxc
 int SV_PointContents(const vec3_t p);
 // returns the CONTENTS_* value from the world at the given point.
 // Quake 2 extends this to also check entities, to allow moving liquids
+
+trace_t SV_TraceShot(const vec3_t start, const vec3_t end, edict_t *pass,
+                     int mask, const q2c_box_t *boxes, unsigned count);
+void SV_ClipShotBrush(trace_t *hit, edict_t *brush, const vec3_t start, const vec3_t end,
+                      const vec3_t origin, const vec3_t angles, int mask);
 
 trace_t q_gameabi SV_Trace(const vec3_t start, const vec3_t mins,
                            const vec3_t maxs, const vec3_t end,

@@ -6,6 +6,14 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The server gives game modules the timing of each player's input and traces
+  against past player positions (extension `Q2C_RECONCILE_V1`). A module that
+  uses it, such as the matching OpenTDM, can offer lag compensation. The
+  network protocol and servers with other modules are unchanged. Based on
+  [q2server-experimental](https://github.com/dropslugs-com/q2server-experimental).
+
 ### Changed
 
 - The saved configuration file is `q2config.cfg` on every system, also in

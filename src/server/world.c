@@ -502,7 +502,8 @@ SV_ClipMoveToEntities
 static void SV_ClipMoveToEntities(trace_t *tr,
                                   const vec3_t start, const vec3_t end,
                                   const vec3_t mins, const vec3_t maxs,
-                                  edict_t *passedict, int contentmask)
+                                  edict_t *passedict, int contentmask,
+                                  const q2c_box_t *boxes, unsigned count)
 {
     vec3_t      boxmins, boxmaxs;
     int         i, num;
@@ -528,6 +529,11 @@ static void SV_ClipMoveToEntities(trace_t *tr,
         touch = touchlist[i];
         if (touch->solid == SOLID_NOT)
             continue;
+        if (boxes && touch->client) {
+            unsigned slot = NUM_FOR_EDICT(touch) - 1;
+            if (slot < count && boxes[slot].mode != Q2C_CURRENT)
+                continue;
+        }
         if (tr->allsolid)
             return;
         if (passedict) {
@@ -588,8 +594,52 @@ trace_t q_gameabi SV_Trace(const vec3_t start, const vec3_t mins,
         return trace;   // blocked by the world
 
     // clip to other solid entities
-    SV_ClipMoveToEntities(&trace, start, end, mins, maxs, passedict, contentmask);
+    SV_ClipMoveToEntities(&trace, start, end, mins, maxs, passedict, contentmask, NULL, 0);
     return trace;
+}
+
+// A historical brush can add an obstruction, never remove a live one.
+void SV_ClipShotBrush(trace_t *hit, edict_t *brush, const vec3_t start, const vec3_t end,
+                      const vec3_t origin, const vec3_t angles, int mask)
+{
+    trace_t tr;
+    if (!brush->inuse || brush->solid != SOLID_BSP || svs.csr.extended || hit->allsolid)
+        return;
+    CM_TransformedBoxTrace(&tr, start, end, vec3_origin, vec3_origin,
+                           SV_HullForEntity(brush, false), mask, origin, angles, false);
+    CM_ClipEntity(hit, &tr, brush);
+}
+
+// Current world and non-overridden entities always occlude a shot. A past
+// player can be completely outside today's area query, so clip these hulls
+// separately using the same collision code as a linked SOLID_BBOX.
+trace_t SV_TraceShot(const vec3_t start, const vec3_t end, edict_t *pass,
+                     int mask, const q2c_box_t *boxes, unsigned count)
+{
+    trace_t tr, hit;
+
+    if (!boxes || !count || count > svs.maxclients || svs.csr.extended)
+        return SV_Trace(start, NULL, NULL, end, pass, mask);
+
+    CM_BoxTrace(&tr, start, end, vec3_origin, vec3_origin, SV_WorldNodes(), mask, false);
+    tr.ent = ge->edicts;
+    if (tr.fraction == 0)
+        return tr;
+    SV_ClipMoveToEntities(&tr, start, end, vec3_origin, vec3_origin, pass, mask, boxes, count);
+    for (unsigned i = 0; i < count && !tr.allsolid; i++) {
+        const q2c_box_t *box = &boxes[i];
+        if (box->mode != Q2C_HISTORICAL)
+            continue;
+        edict_t *ent = EDICT_NUM(i + 1);
+        if (!ent->inuse || !ent->client || ent->solid != SOLID_BBOX ||
+            (pass && (ent == pass || ent->owner == pass || pass->owner == ent)))
+            continue;
+        CM_TransformedBoxTrace(&hit, start, end, vec3_origin, vec3_origin,
+                               CM_HeadnodeForBox(box->mins, box->maxs), mask,
+                               box->origin, vec3_origin, false);
+        CM_ClipEntity(&tr, &hit, ent);
+    }
+    return tr;
 }
 
 /*

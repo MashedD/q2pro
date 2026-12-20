@@ -885,6 +885,83 @@ static const debug_draw_api_v1_t debug_draw_api_v1 = {
 };
 #endif
 
+static uint32_t PF_SimulationTime(void)
+{
+    return sv.in_command ? sv.packet_time : (unsigned)sv.framenum * SV_FRAMETIME;
+}
+
+static qboolean PF_CommandInput(const edict_t *ent, q2c_input_t *out)
+{
+    if (!sv.in_command || !sv_client || ent != sv_player)
+        return qfalse;
+    *out = sv_client->input;
+    return qtrue;
+}
+
+static const entity_packed_t *snapshot_player(const client_t *client,
+                                              const client_frame_t *frame, int number)
+{
+    if (client->next_entity - frame->first_entity > client->num_entities)
+        return NULL;
+
+    // The delta ring is in entity-number order, with player slots first.
+    for (int i = 0; i < frame->num_entities; i++) {
+        unsigned index = (frame->first_entity + i) & (client->num_entities - 1);
+        const entity_packed_t *state = &client->entities[index];
+        if (state->number >= number)
+            return state->number == number ? state : NULL;
+    }
+    return NULL;
+}
+
+static qboolean PF_SnapshotPair(const edict_t *player, const edict_t *target,
+                                const q2c_input_t *input, q2c_pair_t *out)
+{
+    int slot = NUM_FOR_EDICT(player) - 1;
+    int number = NUM_FOR_EDICT(target);
+    if (slot < 0 || slot >= svs.maxclients || number < 1 || number > svs.maxclients ||
+        input->ack < 2 || input->interval < SV_FRAMETIME)
+        return qfalse;
+
+    const client_t *client = svs.client_pool + slot;
+    if (client->state != cs_spawned || client->edict != player ||
+        !client->entities || (unsigned)client->framenum - input->ack >= UPDATE_BACKUP)
+        return qfalse;
+
+    // A held input can outlive a ring entry. Check identity, submission and
+    // simulation times before looking at either frame's packed entity list.
+    const client_frame_t *a = &client->frames[(input->ack - 1) & UPDATE_MASK];
+    const client_frame_t *b = &client->frames[input->ack & UPDATE_MASK];
+    if (a->number != input->ack - 1 || b->number != input->ack ||
+        a->interval != input->interval || b->interval != input->interval ||
+        b->submitted != input->sent || b->simulation != input->snapshot ||
+        b->simulation - a->simulation != input->interval)
+        return qfalse;
+
+    const entity_packed_t *old = snapshot_player(client, a, number);
+    const entity_packed_t *cur = snapshot_player(client, b, number);
+    if (!old || !cur || !cur->modelindex || old->modelindex != cur->modelindex ||
+        old->modelindex2 != cur->modelindex2 || old->modelindex3 != cur->modelindex3 ||
+        old->modelindex4 != cur->modelindex4 || old->solid != cur->solid ||
+        cur->event == EV_PLAYER_TELEPORT || cur->event == EV_OTHER_TELEPORT)
+        return qfalse;
+
+    for (int i = 0; i < 3; i++) {
+        out->previous[i] = SHORT2COORD(old->origin[i]);
+        out->current[i] = SHORT2COORD(cur->origin[i]);
+    }
+    return qtrue;
+}
+
+static const q2c_reconcile_v1_t reconcile_v1 = {
+    .structsize = sizeof(reconcile_v1),
+    .Time = PF_SimulationTime,
+    .Input = PF_CommandInput,
+    .Trace = SV_TraceShot,
+    .SnapshotPair = PF_SnapshotPair,
+    .ClipBrush = SV_ClipShotBrush,
+};
+
 static void *PF_GetExtension(const char *name)
 {
     if (!name)
@@ -892,6 +969,9 @@ static void *PF_GetExtension(const char *name)
 
     if (!strcmp(name, FILESYSTEM_API_V1))
         return (void *)&filesystem_api_v1;
+
+    if (!strcmp(name, Q2C_RECONCILE_V1))
+        return (void *)&reconcile_v1;
 
 #if USE_REF && USE_DEBUG
     if (!strcmp(name, DEBUG_DRAW_API_V1) && !dedicated->integer)
