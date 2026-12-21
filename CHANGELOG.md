@@ -12,6 +12,9 @@ All notable changes to this fork are documented here. The format follows
   builds made without the `config-file` option. Such builds used `config.cfg`
   on Linux. Release packages already used `q2config.cfg`. To keep the settings
   of an own Linux build, rename `config.cfg` in each game folder.
+- `ch_follow_shot` keeps the normal crosshair, with the hit marker, in place
+  and draws a second, half transparent one behind it where your shots will land.
+  Before, it moved the only crosshair there.
 
 ## [1.13.0] - 2026-12-18
 
