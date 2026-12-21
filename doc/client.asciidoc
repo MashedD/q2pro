@@ -822,15 +822,19 @@ ch_marker_scale::
     You can set it in Crosshair Setup using the "hit marker scale" field.
 
 ch_follow_shot::
-    Moves the crosshair to where your shots will land. Quake 2 weapons fire
+    Draws a second, half transparent crosshair where your shots will land, behind the
+    normal one, which stays in place. Quake 2 weapons fire
     from beside and below the eye, parallel to the view, so shots hit a few
     units right of and below the point in the center of the screen: a lot up
     close and hardly at all far away. With this on, the client traces that
-    path every frame and draws the crosshair, and the hit marker, at the
-    point it hits, following the ‘hand’ setting. Turn it off on servers that
-    aim shots at the crosshair, such as games with ‘aimfix’ on, where it
-    would move the crosshair away from the real aim. ‘ch_x’ and ‘ch_y’ still
-    add their offset. Default value is 0 (crosshair stays in the center).
+    path every frame and draws the second crosshair at the point it hits,
+    following the ‘hand’ setting. Far away the normal crosshair covers it.
+    The hit marker stays on the normal crosshair. Turn it off on servers that
+    aim shots at the crosshair, such as games with ‘aimfix’ on, where the
+    second crosshair would be wrong. Both crosshairs use the same image, color,
+    ‘ch_scale’, ‘ch_x’ and ‘ch_y’, and the second one has half the opacity set
+    by ‘ch_alpha’. Default value is 0 (only
+    the normal crosshair).
 
 ch_x::
 ch_y::

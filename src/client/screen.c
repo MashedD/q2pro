@@ -2202,7 +2202,8 @@ pixels from the center. Quake 2 weapons fire from 8 units in front of the
 eye, 8 to the side of the hand holding the gun and 8 below, parallel to
 the view, so the shot hits that far off the point under the crosshair: a
 lot up close and hardly at all far away. Servers that aim the shot at the
-crosshair (aimfix, for example) need this off.
+crosshair (aimfix, for example) need this off. The offset is zero when there
+is no shot to follow.
 =================
 */
 static void SCR_ShotOffset(int *dx, int *dy)
@@ -2241,7 +2242,7 @@ static void SCR_ShotOffset(int *dx, int *dy)
     *dy = Q_rint(-DotProduct(delta, cl.v_up) / depth * fy);
 }
 
-static void SCR_DrawHitMarker(int dx, int dy)
+static void SCR_DrawHitMarker(void)
 {
     if (!cl.hit_marker_count)
         return;
@@ -2259,8 +2260,8 @@ static void SCR_DrawHitMarker(int dx, int dy)
 
     R_SetColor(MakeColor(255, 0, 0, alpha * 255));
 
-    R_DrawStretchPic(x + dx + ch_x->integer,
-                     y + dy + ch_y->integer,
+    R_DrawStretchPic(x + ch_x->integer,
+                     y + ch_y->integer,
                      scr.hit_marker_width,
                      scr.hit_marker_height,
                      scr.hit_marker_pic);
@@ -2277,19 +2278,29 @@ static void SCR_DrawCrosshair(void)
     if (!scr_crosshair_paused->integer && sv_paused->integer && cl_paused->integer)
         return;
 
-    x = (r_config.width - scr.crosshair_width) / 2;
-    y = (r_config.height - scr.crosshair_height) / 2;
+    x = (r_config.width - scr.crosshair_width) / 2 + ch_x->integer;
+    y = (r_config.height - scr.crosshair_height) / 2 + ch_y->integer;
+
+    // a half as opaque copy marks where the shot lands, behind the normal one
     SCR_ShotOffset(&dx, &dy);
+    if (dx || dy) {
+        color_t color = scr.crosshair_color;
+        color.u8[3] /= 2;
+        R_SetColor(color.u32);
+        R_DrawStretchPic(x + dx, y + dy,
+                         scr.crosshair_width,
+                         scr.crosshair_height,
+                         scr.crosshair_pic);
+    }
 
     R_SetColor(scr.crosshair_color.u32);
 
-    R_DrawStretchPic(x + dx + ch_x->integer,
-                     y + dy + ch_y->integer,
+    R_DrawStretchPic(x, y,
                      scr.crosshair_width,
                      scr.crosshair_height,
                      scr.crosshair_pic);
 
-    SCR_DrawHitMarker(dx, dy);
+    SCR_DrawHitMarker();
 }
 
 // The status bar is a small layout program that is based on the stats array

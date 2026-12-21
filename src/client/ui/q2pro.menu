@@ -416,7 +416,7 @@ begin crosshair
     blank
     field --numeric --width 8 --status "Crosshair scale (0.1 to 9.0, e.g. 1.5)" \
         "crosshair scale" ch_scale
-    toggle --status "Move the crosshair to where shots land. Turn off on servers that aim shots at the crosshair (aimfix)" \
+    toggle --status "Add a half transparent crosshair where shots land. Turn off on servers that aim shots at the crosshair (aimfix)" \
         "follow the shot" ch_follow_shot
     pairs --status "Mark the crosshair when your shots hit. Servers send hit markers only to clients with this on" \
         "hit markers" cl_hit_markers off 0 marker 1 "marker and sound" 2
