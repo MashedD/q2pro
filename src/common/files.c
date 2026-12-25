@@ -734,14 +734,14 @@ FILE *Q_fopen(const char *path, const char *mode)
 {
 #ifdef _WIN32
     if (mode[0] == 'w' && mode[1] == 'x') {
-        int flags = _O_WRONLY | _O_CREAT | _O_EXCL | _S_IREAD | _S_IWRITE;
+        int flags = _O_WRONLY | _O_CREAT | _O_EXCL | _O_NOINHERIT;
         int fd;
         FILE *fp;
 
         if (mode[2] == 'b')
             flags |= _O_BINARY;
 
-        fd = _open(path, flags);
+        fd = _open(path, flags, _S_IREAD | _S_IWRITE);
         if (fd == -1)
             return NULL;
 
