@@ -1337,7 +1337,8 @@ static void make_screenshot(const char *name, const char *ext,
     }
     if (ret < 0) {
         s.status = ret;
-        screenshot_done_cb(&s);
+        // the callback frees the structure if async, don't let it free our stack
+        screenshot_done_cb(async ? Z_CopyStruct(&s) : &s);
         return;
     }
 
