@@ -6,6 +6,8 @@ All notable changes to this fork are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-25
+
 ### Changed
 
 - The saved configuration file is `q2config.cfg` on every system, also in
@@ -661,7 +663,8 @@ All new options are off or keep upstream's behaviour by default.
 - A game library without the executable permission is reported with the
   `chmod` command that fixes it, instead of only "Permission denied".
 
-[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/MashedD/q2pro/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/MashedD/q2pro/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/MashedD/q2pro/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/MashedD/q2pro/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/MashedD/q2pro/compare/v1.11.0...v1.11.1
