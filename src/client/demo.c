@@ -224,6 +224,16 @@ void CL_EmitDemoFrame(void)
     // emit and flush frame
     emit_delta_frame(oldframe, &cl.frame, lastframe, FRAME_CUR);
 
+    // if messages queued before this frame leave no room for it, write them
+    // out as a separate block. this doesn't help if the frame alone is too big.
+    if (!msg_write.overflowed && msg_write.cursize <= cls.demo.buffer.maxsize &&
+        cls.demo.buffer.cursize + msg_write.cursize > cls.demo.buffer.maxsize) {
+        if (!CL_WriteDemoMessage(&cls.demo.buffer)) {
+            SZ_Clear(&msg_write);
+            return;     // recording has been stopped
+        }
+    }
+
     if (msg_write.overflowed) {
         Com_WPrintf("%s: message buffer overflowed\n", __func__);
     } else if (cls.demo.buffer.cursize + msg_write.cursize > cls.demo.buffer.maxsize) {
