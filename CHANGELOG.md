@@ -26,6 +26,8 @@ All notable changes to this fork are documented here. The format follows
   it fill the block. Such frames were dropped.
 - Opening and closing Player Setup no longer changes a long name, a skin that
   is not installed or an unknown `hand` value. Only what you change is saved.
+- A player's skin is shown even if its scoreboard icon or weapon models are
+  missing. Before, the whole player turned into male/grunt.
 
 ## [1.13.0] - 2026-12-18
 
