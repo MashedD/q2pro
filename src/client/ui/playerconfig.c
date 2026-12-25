@@ -48,6 +48,12 @@ typedef struct {
     // "skin" as last shown here, to notice when the skin browser sets it
     char shownskin[MAX_QPATH];
 
+    // what the controls showed at first, to write only what was changed.
+    // they can't show every value: long names, skins that aren't installed.
+    char    shownname[MAX_CLIENT_NAME];
+    int     shownhand;
+    bool    skinchanged;
+
     char *pmnames[MAX_PLAYERMODELS + 1];
 } m_player_t;
 
@@ -214,6 +220,7 @@ static menuSound_t Change(menuCommon_t *self)
         SpinControl_Init(&m_player.skin);
         // fall through
     case ID_SKIN:
+        m_player.skinchanged = true;
         ReloadMedia();
         break;
     default:
@@ -226,15 +233,19 @@ static void Pop(menuFrameWork_t *self)
 {
     char scratch[MAX_QPATH];
 
-    Cvar_SetEx("name", m_player.name.field.text, FROM_CONSOLE);
+    if (strcmp(m_player.name.field.text, m_player.shownname))
+        Cvar_SetEx("name", m_player.name.field.text, FROM_CONSOLE);
 
-    Q_concat(scratch, sizeof(scratch),
-             uis.pmi[m_player.model.curvalue].directory, "/",
-             uis.pmi[m_player.model.curvalue].skindisplaynames[m_player.skin.curvalue]);
+    if (m_player.skinchanged) {
+        Q_concat(scratch, sizeof(scratch),
+                 uis.pmi[m_player.model.curvalue].directory, "/",
+                 uis.pmi[m_player.model.curvalue].skindisplaynames[m_player.skin.curvalue]);
 
-    Cvar_SetEx("skin", scratch, FROM_CONSOLE);
+        Cvar_SetEx("skin", scratch, FROM_CONSOLE);
+    }
 
-    Cvar_SetEx("hand", va("%d", m_player.hand.curvalue), FROM_CONSOLE);
+    if (m_player.hand.curvalue != m_player.shownhand)
+        Cvar_SetEx("hand", va("%d", m_player.hand.curvalue), FROM_CONSOLE);
 }
 
 // Sets the model and skin controls to the "skin" cvar.
@@ -277,6 +288,7 @@ static void SyncSkin(void)
 
     m_player.skin.curvalue = currentskinindex;
     m_player.skin.itemnames = uis.pmi[currentdirectoryindex].skindisplaynames;
+    m_player.skinchanged = false;
 }
 
 // back from the skin browser, which may have changed the skin
@@ -314,10 +326,12 @@ static bool Push(menuFrameWork_t *self)
 
     IF_Init(&m_player.name.field, m_player.name.width, m_player.name.width);
     IF_Replace(&m_player.name.field, Cvar_VariableString("name"));
+    Q_strlcpy(m_player.shownname, m_player.name.field.text, sizeof(m_player.shownname));
 
     m_player.hand.curvalue = Cvar_VariableInteger("hand");
     if (m_player.hand.curvalue < 0 || m_player.hand.curvalue > 2)
         m_player.hand.curvalue = 0;
+    m_player.shownhand = m_player.hand.curvalue;
 
     m_player.menu.banner = R_RegisterPic("m_banner_plauer_setup");
     if (m_player.menu.banner) {
