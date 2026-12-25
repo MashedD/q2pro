@@ -1116,7 +1116,7 @@ static int      userinfoUpdateCount;
 SV_ClientThink
 ==================
 */
-static inline void SV_ClientThink(usercmd_t *cmd)
+static inline void SV_ClientThink(usercmd_t *cmd, unsigned source, unsigned later)
 {
     usercmd_t *old = &sv_client->lastcmd;
 
@@ -1138,7 +1138,11 @@ static inline void SV_ClientThink(usercmd_t *cmd)
         sv_client->lastactivity = svs.realtime;
     }
 
+    sv_client->input.source = source;
+    sv_client->input.later = later;
+    sv.in_command = true;
     ge->ClientThink(sv_player, cmd);
+    sv.in_command = false;
 }
 
 static void SV_SetLastFrame(int lastframe)
@@ -1167,6 +1171,40 @@ static void SV_SetLastFrame(int lastframe)
     }
 
     sv_client->lastframe = lastframe;
+}
+
+// Keep the packet's acknowledgement separate from the delta compressor's
+// retained base. A bad or absent ack must not inherit a prior shot clock.
+static void SV_BeginMove(int lastframe)
+{
+    q2c_input_t *input = &sv_client->input;
+    const netadr_t *adr = &sv_client->netchan.remote_address;
+    unsigned now = Sys_Milliseconds();
+
+    input->gap = input->sequence ? now - input->received : 0;
+    input->received = now;
+    input->sequence = sv_client->netchan.incoming_sequence;
+    input->simulation = sv.packet_time;
+    input->local = NET_IsLocalAddress(adr) || (adr->type == NA_IP && adr->ip.u8[0] == 127);
+    input->ack = input->sent = input->snapshot = 0;
+    input->interval = 0;
+    SV_SetLastFrame(lastframe);
+    if (lastframe <= 0 || lastframe != sv_client->lastframe ||
+        lastframe >= sv_client->framenum || sv_client->framenum - lastframe > UPDATE_BACKUP)
+        return;
+    const client_frame_t *frame = &sv_client->frames[lastframe & UPDATE_MASK];
+    if (frame->number != lastframe || !frame->interval)
+        return;
+#if USE_FPS
+    // A rate change can leave valid delta bases on the old schedule.
+    // Keep the delta, but don't use it as the new input's display clock.
+    if (frame->interval != SV_FRAMETIME * sv_client->framediv)
+        return;
+#endif
+    input->ack = lastframe;
+    input->sent = frame->submitted;
+    input->snapshot = frame->simulation;
+    input->interval = frame->interval;
 }
 
 /*
@@ -1210,7 +1248,7 @@ static void SV_OldClientExecuteMove(void)
         return;
     }
 
-    SV_SetLastFrame(lastframe);
+    SV_BeginMove(lastframe);
 
     net_drop = sv_client->netchan.dropped;
     if (net_drop > 2) {
@@ -1220,19 +1258,19 @@ static void SV_OldClientExecuteMove(void)
     if (net_drop < 20) {
         // run lastcmd multiple times if no backups available
         while (net_drop > 2) {
-            SV_ClientThink(&sv_client->lastcmd);
+            SV_ClientThink(&sv_client->lastcmd, Q2C_REPEATED, 0);
             net_drop--;
         }
 
         // run backup cmds
         if (net_drop > 1)
-            SV_ClientThink(&oldest);
+            SV_ClientThink(&oldest, Q2C_RECOVERED, oldcmd.msec + newcmd.msec);
         if (net_drop > 0)
-            SV_ClientThink(&oldcmd);
+            SV_ClientThink(&oldcmd, Q2C_RECOVERED, newcmd.msec);
     }
 
     // run new cmd
-    SV_ClientThink(&newcmd);
+    SV_ClientThink(&newcmd, Q2C_PRIMARY, 0);
 
     sv_client->lastcmd = newcmd;
 }
@@ -1303,7 +1341,7 @@ static void SV_NewClientExecuteMove(int c)
         return;
     }
 
-    SV_SetLastFrame(lastframe);
+    SV_BeginMove(lastframe);
 
     if (q_unlikely(!lastcmd)) {
         return; // should never happen
@@ -1314,10 +1352,18 @@ static void SV_NewClientExecuteMove(int c)
         sv_client->frameflags |= FF_CLIENTPRED;
     }
 
+    // Commands are encoded oldest first. Count only the groups actually
+    // executed, never duplicate backups, and keep PMove ordering intact.
+    unsigned later = 0;
+    int first = net_drop < 20 ? max(0, numDups - net_drop) : numDups;
+    for (i = first; i <= numDups; i++)
+        for (j = 0; j < numCmds[i]; j++)
+            later += cmds[i][j].msec;
+
     if (net_drop < 20) {
         // run lastcmd multiple times if no backups available
         while (net_drop > numDups) {
-            SV_ClientThink(&sv_client->lastcmd);
+            SV_ClientThink(&sv_client->lastcmd, Q2C_REPEATED, 0);
             net_drop--;
         }
 
@@ -1325,7 +1371,8 @@ static void SV_NewClientExecuteMove(int c)
         while (net_drop > 0) {
             i = numDups - net_drop;
             for (j = 0; j < numCmds[i]; j++) {
-                SV_ClientThink(&cmds[i][j]);
+                later -= cmds[i][j].msec;
+                SV_ClientThink(&cmds[i][j], Q2C_RECOVERED, later);
             }
             net_drop--;
         }
@@ -1334,7 +1381,8 @@ static void SV_NewClientExecuteMove(int c)
 
     // run new cmds
     for (j = 0; j < numCmds[numDups]; j++) {
-        SV_ClientThink(&cmds[numDups][j]);
+        later -= cmds[numDups][j].msec;
+        SV_ClientThink(&cmds[numDups][j], Q2C_PRIMARY, later);
     }
 
     sv_client->lastcmd = *lastcmd;

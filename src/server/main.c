@@ -1933,6 +1933,13 @@ unsigned SV_Frame(unsigned msec)
     MVD_Frame();
 #endif
 
+    // The latest completed frame is one tick behind sv.framenum. Cap the
+    // sub-tick phase so a stall cannot advance inputs beyond the next step.
+    if (svs.initialized && sv.framenum > 0) {
+        sv.packet_time = (unsigned)(sv.framenum - 1) * SV_FRAMETIME +
+                         min(sv.frameresidual + msec, (unsigned)SV_FRAMETIME);
+    }
+
     // read packets from UDP clients
     NET_GetPackets(NS_SERVER, SV_PacketEvent);
 

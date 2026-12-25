@@ -710,6 +710,34 @@ static void repack_unreliables(client_t *client, unsigned maxsize)
     }
 }
 
+// A fragmented frame cannot be acknowledged until its final datagram.
+// The client frame number may already have advanced by then.
+static void submit_snapshot(client_t *client)
+{
+    if (!client->last_snapshot.pending || client->netchan.fragment_pending)
+        return;
+    int number = client->last_snapshot.number;
+    client_frame_t *frame = &client->frames[number & UPDATE_MASK];
+    if (frame->number == number) {
+        frame->submitted = Sys_Milliseconds();
+        frame->interval = client->last_snapshot.interval;
+    }
+    client->last_snapshot.pending = false;
+}
+
+static void record_snapshot(client_t *client, unsigned frame_bytes, unsigned bytes)
+{
+    if (!frame_bytes || !bytes)
+        return;
+    client->last_snapshot.number = client->framenum;
+    client->last_snapshot.pending = true;
+    client->last_snapshot.interval = SV_FRAMETIME;
+#if USE_FPS
+    client->last_snapshot.interval *= client->framediv;
+#endif
+    submit_snapshot(client);
+}
+
 static void write_datagram_old(client_t *client)
 {
     message_packet_t *msg;
@@ -741,6 +769,8 @@ static void write_datagram_old(client_t *client)
         SV_DPrintf(1, "Frame %d overflowed for %s\n", client->framenum, client->name);
         SZ_Clear(&msg_write);
     }
+
+    unsigned frame_bytes = msg_write.cursize;
 
     // now write unreliable messages
     // it is necessary for this to be after the WriteFrame
@@ -775,6 +805,7 @@ static void write_datagram_old(client_t *client)
 
     // record the size for rate estimation
     SV_CalcSendTime(client, cursize);
+    record_snapshot(client, frame_bytes, cursize);
 
     // clear the write buffer
     SZ_Clear(&msg_write);
@@ -812,6 +843,8 @@ static void write_datagram_new(client_t *client)
         SZ_Clear(&msg_write);
     }
 
+    unsigned frame_bytes = msg_write.cursize;
+
     // now write unreliable messages
     // for this client out to the message
     // it is necessary for this to be after the WriteFrame
@@ -841,6 +874,7 @@ static void write_datagram_new(client_t *client)
 
     // record the size for rate estimation
     SV_CalcSendTime(client, cursize);
+    record_snapshot(client, frame_bytes, cursize);
 
     // clear the write buffer
     SZ_Clear(&msg_write);
@@ -922,6 +956,7 @@ void SV_SendClientMessages(void)
         if (client->netchan.fragment_pending) {
             client->frameflags |= FF_SUPPRESSED;
             cursize = Netchan_TransmitNextFragment(&client->netchan);
+            submit_snapshot(client);
             SV_CalcSendTime(client, cursize);
             goto advance;
         }
@@ -1008,6 +1043,7 @@ void SV_SendAsyncPackets(void)
         // make sure all fragments are transmitted first
         if (netchan->fragment_pending) {
             cursize = Netchan_TransmitNextFragment(netchan);
+            submit_snapshot(client);
             SV_DPrintf(2, "%s: frag: %d\n", client->name, cursize);
             goto calctime;
         }
