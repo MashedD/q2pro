@@ -176,8 +176,9 @@ void CL_LoadClientinfo(clientinfo_t *ci, const char *s)
     if (ci == &cl.baseclientinfo)
         return;
 
-    // must have loaded all data types to be valid
-    if (!ci->skin || !ci->icon || !ci->model || !ci->weaponmodel[0]) {
+    // must have loaded model and skin to be valid. missing icon and weapon
+    // models are replaced with those from base info when drawing.
+    if (!ci->skin || !ci->model) {
         ci->skin = 0;
         ci->icon = 0;
         ci->model = 0;
