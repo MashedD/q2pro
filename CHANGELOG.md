@@ -16,6 +16,17 @@ All notable changes to this fork are documented here. The format follows
   and draws a second, half transparent one behind it where your shots will land.
   Before, it moved the only crosshair there.
 
+### Fixed
+
+- A screenshot that cannot be read from the screen prints an error instead of
+  ending the game. This affected PNG screenshots with default settings.
+- Numbered screenshots and other new files are no longer read-only by accident
+  on Windows.
+- Demo recording keeps the frame when prints, sounds and other messages before
+  it fill the block. Such frames were dropped.
+- Opening and closing Player Setup no longer changes a long name, a skin that
+  is not installed or an unknown `hand` value. Only what you change is saved.
+
 ## [1.13.0] - 2026-12-18
 
 ### Changed
