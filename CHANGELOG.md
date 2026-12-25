@@ -15,6 +15,9 @@ All notable changes to this fork are documented here. The format follows
 - `ch_follow_shot` keeps the normal crosshair, with the hit marker, in place
   and draws a second, half transparent one behind it where your shots will land.
   Before, it moved the only crosshair there.
+- TAB in the console finds commands, variables and aliases typed in the wrong
+  case, such as `CL_MAXF` for `cl_maxfps`, and corrects them. This happens only
+  if nothing matches as typed.
 
 ### Fixed
 

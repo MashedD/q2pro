@@ -223,15 +223,22 @@ void Prompt_CompleteCommand(commandPrompt_t *prompt, bool backslash)
         Com_Generic_c(&ctx, argnum);
         numCommands = numCvars = numAliases = 0;
     } else {
-        // complete a command/cvar/alias name
-        Cmd_Command_g(&ctx);
-        numCommands = ctx.count;
+        // complete a command/cvar/alias name. names are case sensitive,
+        // so ignore case only if nothing matches as typed.
+        while (1) {
+            Cmd_Command_g(&ctx);
+            numCommands = ctx.count;
 
-        Cvar_Variable_g(&ctx);
-        numCvars = ctx.count - numCommands;
+            Cvar_Variable_g(&ctx);
+            numCvars = ctx.count - numCommands;
 
-        Cmd_Alias_g(&ctx);
-        numAliases = ctx.count - numCvars - numCommands;
+            Cmd_Alias_g(&ctx);
+            numAliases = ctx.count - numCvars - numCommands;
+
+            if (ctx.count || ctx.ignorecase)
+                break;
+            ctx.ignorecase = true;
+        }
     }
 
     if (!ctx.count) {
